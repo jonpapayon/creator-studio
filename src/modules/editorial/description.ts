@@ -56,8 +56,11 @@ export function buildDescription(a: EditorialAnalysis, credits: Credit[], brandN
   if (stock.length || music.length) {
     lines.push('');
     if (stock.length) {
-      const authors = [...new Set(stock.map((c) => c.author))];
-      lines.push(`Recursos visuales: ${authors.join(', ')} (Pexels).`);
+      const label: Record<string, string> = { pixabay: 'Pixabay', pexels: 'Pexels' };
+      for (const prov of [...new Set(stock.map((c) => c.provider))]) {
+        const authors = [...new Set(stock.filter((c) => c.provider === prov).map((c) => c.author))];
+        lines.push(`Recursos visuales: ${authors.join(', ')} vía ${label[prov] ?? prov}.`);
+      }
     }
     for (const m of music) lines.push(`Música: ${m.author} — ${m.license}.`);
   }

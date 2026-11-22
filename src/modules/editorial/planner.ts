@@ -171,7 +171,7 @@ export function planEdit(input: PlannerInput): Edl {
         width: a.width, height: a.height, clipOffset, layout: a.layout,
         concept: e.conceptId, query: e.query,
         reason: `"${m.sentence.words.find((w) => w.start >= e.wordStart - 0.01)?.text ?? e.conceptId}" → ${a.kind === 'video' ? 'video' : 'imagen'} que muestra ${a.description || e.conceptId} (${a.reason})`,
-        credit: { author: a.author, provider: a.provider === 'pexels' ? 'Pexels' : a.provider },
+        credit: { author: a.author, provider: a.provider === 'pexels' ? 'Pexels' : a.provider === 'pixabay' ? 'Pixabay' : a.provider },
       };
       accepted.push(b);
       total += need;

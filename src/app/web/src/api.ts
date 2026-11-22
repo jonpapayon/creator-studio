@@ -61,7 +61,8 @@ export interface ProjectDetail extends ProjectListItem {
 }
 
 export interface Health {
-  pexels: boolean;
+  stockProvider: string;
+  stock: boolean;
   whisper: boolean;
   whisperModel: string;
   faceDetector: boolean;

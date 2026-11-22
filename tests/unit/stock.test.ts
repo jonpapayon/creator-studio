@@ -95,3 +95,69 @@ describe('motor de stock', () => {
     }
   });
 });
+
+import { mapPixabayImage, mapPixabayVideo, PixabayProvider, pixabaySlug } from '../../src/modules/stock/pixabay';
+
+describe('Pixabay: mapeo, calidad y caché', () => {
+  const vfile = (w: number, h: number, size = 5e6) => ({ url: `https://cdn.pixabay.com/v/${w}x${h}.mp4`, width: w, height: h, size, thumbnail: '' });
+  const vhit = (id: number, tags: string, files: Record<string, ReturnType<typeof vfile>>, duration = 15) => ({
+    id, pageURL: `https://pixabay.com/videos/${tags.split(',')[0]!.trim().replace(/ /g, '-')}-${id}/`, tags, duration, videos: files, user: 'autora', user_id: 7,
+  });
+  const concept = lookupConcept('pescador')!;
+  const opts = { minDuration: 2, blocklist: ['luxury'], usedBefore: 0, output: { width: 1080, height: 1920 } };
+
+  it('usa las etiquetas como descripción verificable y acredita al autor', () => {
+    const a = mapPixabayVideo(vhit(1, 'fisherman, fishing, lake', { medium: vfile(1920, 1080), small: vfile(1280, 720) }));
+    expect(a.description).toContain('fisherman');
+    expect(a.authorUrl).toBe('https://pixabay.com/users/autora-7/');
+    expect(pixabaySlug('https://pixabay.com/videos/man-fishing-lake-12345/')).toBe('man fishing lake');
+  });
+  it('4K horizontal → pantalla completa recortando a 9:16 sin ampliar', () => {
+    const a = mapPixabayVideo(vhit(2, 'fishing, river', { large: vfile(3840, 2160, 40e6), medium: vfile(1920, 1080) }));
+    const ev = evaluateAsset(a, concept, opts);
+    expect(ev.layout).toBe('full');
+    expect(ev.file!.width).toBe(3840);
+  });
+  it('1080p horizontal → tarjeta (nunca se amplía a pantalla completa)', () => {
+    const a = mapPixabayVideo(vhit(3, 'fishing, boat', { large: { url: '', width: 0, height: 0, size: 0, thumbnail: '' }, medium: vfile(1920, 1080) }));
+    const ev = evaluateAsset(a, concept, opts);
+    expect(ev.accepted).toBe(true);
+    expect(ev.layout).toBe('card');
+  });
+  it('vertical 1080x1920 → pantalla completa preferente', () => {
+    const a = mapPixabayVideo(vhit(4, 'fisherman', { medium: vfile(1080, 1920) }));
+    expect(evaluateAsset(a, concept, opts).layout).toBe('full');
+  });
+  it('descarta archivos demasiado pesados y baja resolución', () => {
+    const a = mapPixabayVideo(vhit(5, 'fishing', { large: vfile(3840, 2160, 300e6), tiny: vfile(960, 540) }));
+    expect(evaluateAsset(a, concept, opts).accepted).toBe(false);
+  });
+  it('fotos de 1280 px solo como tarjeta', () => {
+    const p = mapPixabayImage({ id: 9, pageURL: 'https://pixabay.com/photos/fisherman-net-9/', tags: 'fisherman, net, sea', largeImageURL: 'https://pixabay.com/get/x_1280.jpg', imageWidth: 6000, imageHeight: 4000, user: 'foto', user_id: 3 });
+    expect(p.files[0]!.width).toBe(1280);
+    const ev = evaluateAsset(p, concept, opts);
+    expect(ev.layout).toBe('card');
+  });
+  it('cachea 24 h sin guardar la API key y respeta el límite 429', async () => {
+    let calls = 0;
+    const fake = (async (url: string | URL) => {
+      calls++;
+      expect(String(url)).toContain('key=secreta');
+      return new Response(JSON.stringify({ hits: [vhit(11, 'fisherman', { medium: vfile(1080, 1920) })] }));
+    }) as typeof fetch;
+    const prov = new PixabayProvider('secreta', fake);
+    await prov.searchVideos('fisherman test cache', { orientation: 'portrait', perPage: 5 });
+    const r = await prov.searchVideos('fisherman test cache', { orientation: 'portrait', perPage: 5 });
+    expect(calls).toBe(1);
+    expect(r[0]!.id).toBe('11');
+    const { getDb } = await import('../../src/modules/database/db');
+    const keys = (getDb().prepare('SELECT key FROM search_cache').all() as Array<{ key: string }>).map((x) => x.key).join(' ');
+    expect(keys).not.toContain('secreta');
+    const limited = new PixabayProvider('k', (async () => new Response('API rate limit exceeded', { status: 429 })) as typeof fetch);
+    await expect(limited.searchVideos('otra consulta', { orientation: 'portrait', perPage: 5 })).rejects.toThrow(/Límite/);
+  });
+  it('sin PIXABAY_API_KEY el motor continúa y lo registra', async () => {
+    const plan = await planStock({ candidates: [{ momentIndex: 0, concept, word: { text: 'pescador', start: 1, end: 1.4, confidence: 1, suspect: false }, available: 3, score: 3 }], provider: new PixabayProvider(null), maxConcepts: 2, minDuration: 2, blocklist: [], output: { width: 1080, height: 1920 }, preferVideo: true, ctx: createStageContext('t', 'stock') });
+    expect(plan.limitations[0]).toMatch(/PIXABAY_API_KEY/);
+  });
+});

@@ -1,4 +1,4 @@
-import { getDb, nowIso } from '../database/db';
+import { cachedGetJson } from './http-cache';
 import type { SearchOptions, StockAsset, StockProvider } from './provider';
 import { StockUnavailableError } from './provider';
 
@@ -95,25 +95,7 @@ export class PexelsProvider implements StockProvider {
 
   private async get<T>(url: string): Promise<T> {
     if (!this.apiKey) throw new StockUnavailableError('PEXELS_API_KEY no configurada');
-    const db = getDb();
-    const cached = db.prepare('SELECT response, fetched_at FROM search_cache WHERE key = ?').get(url) as
-      | { response: string; fetched_at: string }
-      | undefined;
-    if (cached && Date.now() - Date.parse(cached.fetched_at) < this.cacheTtlHours * 3600_000) {
-      return JSON.parse(cached.response) as T;
-    }
-    let res: Response;
-    try {
-      res = await this.fetchImpl(url, { headers: { Authorization: this.apiKey }, signal: AbortSignal.timeout(20_000) });
-    } catch (e) {
-      throw new StockUnavailableError(`Sin conexión con Pexels: ${(e as Error).message}`);
-    }
-    if (res.status === 401 || res.status === 403) throw new StockUnavailableError('API key de Pexels inválida');
-    if (res.status === 429) throw new StockUnavailableError('Límite de solicitudes de Pexels alcanzado; se reintentará más tarde');
-    if (!res.ok) throw new Error(`Pexels respondió ${res.status}`);
-    const text = await res.text();
-    db.prepare('INSERT OR REPLACE INTO search_cache (key, response, fetched_at) VALUES (?, ?, ?)').run(url, text, nowIso());
-    return JSON.parse(text) as T;
+    return cachedGetJson<T>({ url, cacheKey: url, ttlHours: this.cacheTtlHours, providerLabel: 'Pexels', headers: { Authorization: this.apiKey }, fetchImpl: this.fetchImpl });
   }
 
   async searchVideos(query: string, opts: SearchOptions): Promise<StockAsset[]> {

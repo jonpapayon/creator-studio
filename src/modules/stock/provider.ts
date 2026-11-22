@@ -1,4 +1,4 @@
-/** Contrato común para proveedores de stock (Pexels hoy; otros en el futuro). */
+/** Contrato común para proveedores de stock (Pixabay por defecto, Pexels opcional). */
 
 export interface StockFile {
   url: string;
@@ -6,6 +6,8 @@ export interface StockFile {
   height: number;
   quality?: string;
   fps?: number;
+  /** Tamaño aproximado en bytes, si el proveedor lo informa. */
+  size?: number;
 }
 
 export interface StockAsset {

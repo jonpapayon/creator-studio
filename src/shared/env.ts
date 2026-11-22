@@ -40,6 +40,9 @@ function resolveBinary(envName: string, candidates: string[]): string {
 const rbin = remotionBinDir();
 
 export const ENV = {
+  /** Proveedor de stock: pixabay (por defecto) o pexels. */
+  stockProvider: (process.env.STOCK_PROVIDER?.trim().toLowerCase() === 'pexels' ? 'pexels' : 'pixabay') as 'pixabay' | 'pexels',
+  pixabayApiKey: process.env.PIXABAY_API_KEY?.trim() || null,
   pexelsApiKey: process.env.PEXELS_API_KEY?.trim() || null,
   whisperModel: process.env.WHISPER_MODEL?.trim() || 'base-q5_1',
   whisperThreads: Number(process.env.WHISPER_THREADS || 4),

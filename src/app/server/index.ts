@@ -58,7 +58,8 @@ function streamFile(req: http.IncomingMessage, res: http.ServerResponse, file: s
 function health() {
   const music = loadMusicLibrary();
   return {
-    pexels: Boolean(ENV.pexelsApiKey),
+    stockProvider: ENV.stockProvider,
+    stock: Boolean(ENV.stockProvider === 'pexels' ? ENV.pexelsApiKey : ENV.pixabayApiKey),
     whisper: fs.existsSync(ENV.whisperCli) && fs.existsSync(whisperModelPath()),
     whisperModel: ENV.whisperModel,
     faceDetector: fs.existsSync(FACE_DETECT_BIN),

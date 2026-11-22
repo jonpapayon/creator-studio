@@ -21,7 +21,7 @@ import { ingest } from '../ingestion/ingest';
 import { loadProject, projectDir, readJson, saveProject, setStage, updateProject, writeJson } from '../projects/store';
 import { renderVideo } from '../rendering/remotion-render';
 import { planStock, recordUsage, type StockPlan } from '../stock/engine';
-import { PexelsProvider } from '../stock/pexels';
+import { createStockProvider } from '../stock/factory';
 import type { StockProvider } from '../stock/provider';
 import { alignWithScript } from '../transcription/script-align';
 import { toSrt, wordsToSrtCues } from '../transcription/srt';
@@ -143,7 +143,7 @@ const stockStage: StageFn = async ({ project, p, ctx, deps }) => {
     return { skipped: true, message: 'B-roll desactivado en la configuración' };
   }
   const brand = loadBrand(project.settings.brand);
-  const provider = deps.stockProvider ?? new PexelsProvider(ENV.pexelsApiKey);
+  const provider = deps.stockProvider ?? createStockProvider();
   const maxConcepts = Math.min(12, Math.max(2, Math.ceil(prep.cuts.outputDuration / 6)));
   const plan = await planStock({
     candidates: brollCandidates(prep.analysis),
@@ -274,7 +274,7 @@ const exportStage: StageFn = async ({ project, p, ctx }) => {
   const out = writeExports({ projectId: project.id, projectName: project.name, finalMp4: p.renderMuxed, edl, description, credits: edl.credits, verifyReport: report });
   recordUsage(project.id, edl.broll.map((b) => {
     const c = edl.credits.find((x) => b.file.includes(`-${x.assetId}-`));
-    return { provider: c?.provider ?? 'pexels', assetId: c?.assetId ?? b.file, concept: b.concept };
+    return { provider: c?.provider ?? ENV.stockProvider, assetId: c?.assetId ?? b.file, concept: b.concept };
   }));
   updateProject(project.id, (pr) => {
     pr.credits = edl.credits;

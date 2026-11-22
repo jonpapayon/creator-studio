@@ -45,7 +45,7 @@ npm run process -- --project <id> --from editorial   # fuerza desde una etapa co
 | Quedan pausas largas | `cuts.minSilence: 0.4`; si hay ruido constante, `cuts.silenceThresholdDb: -24` |
 | Se eliminó una repetición intencional | `cuts.removeRepetitions: false` |
 | Demasiado/poco B-roll | `broll.maxCoverage` (0–1) |
-| No aparece B-roll | sin `PEXELS_API_KEY`, sin conexión, o el concepto no está en el léxico / ningún recurso mostraba el concepto (ver `edit/stock-plan.json → rejected`) |
+| No aparece B-roll | sin `PIXABAY_API_KEY`, sin conexión, o el concepto no está en el léxico / ningún recurso mostraba el concepto (ver `edit/stock-plan.json → rejected`) |
 | Zooms demasiado frecuentes | `zoom.minGap: 4` o `zoom.enabled: false` |
 
 ## Render
@@ -58,14 +58,15 @@ npm run process -- --project <id> --from editorial   # fuerza desde una etapa co
 | El progreso se queda fijo (p. ej. "Frames renderizados 95/1183") | un frame queda bloqueado en Chrome y el codificador espera indefinidamente | automático: un *watchdog* cancela el render tras 90 s sin progreso (`RENDER_STALL_MS`) y reintenta con concurrencia 1 |
 | `Verificación fallida` | el MP4 no cumple resolución/FPS/códec/duración | revisa `exports/<id>/verificacion.json` y el log |
 
-## Pexels
+## Pixabay / Pexels
 
 | Mensaje | Solución |
 |---|---|
-| `PEXELS_API_KEY no configurada` | añade la clave a `.env` |
-| `API key de Pexels inválida` | regenera la clave en pexels.com/api |
-| `Límite de solicitudes alcanzado` | límite por hora de Pexels; las búsquedas se cachean 7 días, reintenta más tarde |
-| `Sin conexión con Pexels` | el video se completa con recursos ya descargados (caché local) o sin B-roll |
+| `PIXABAY_API_KEY no configurada` | añade la clave a `.env` (`open -e .env`); obtenla en pixabay.com/api/docs con sesión iniciada |
+| `API key de Pixabay inválida` | copia de nuevo la clave desde pixabay.com/api/docs |
+| `Límite de solicitudes alcanzado` | Pixabay: 100/min; Pexels: 200/h. Las búsquedas se cachean (24 h / 7 días); reintenta más tarde |
+| Pocos B-roll a pantalla completa | normal con Pixabay (mayoría de videos horizontales 1080p → tarjeta). Es intencional: no se amplía material |
+| `Sin conexión con Pixabay/Pexels` | el video se completa con recursos ya descargados (caché local) o sin B-roll |
 
 ## Modo watch
 

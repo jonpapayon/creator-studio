@@ -18,7 +18,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-int-'));
 
 beforeAll(async () => {
   sample = fs.existsSync(path.join(FIX, 'muestra-01.mp4')) && fs.existsSync(path.join(FIX, 'sin-audio.mp4'))
-    ? { mp4: path.join(FIX, 'muestra-01.mp4'), mov: path.join(FIX, 'muestra-02.mov'), mute: path.join(FIX, 'sin-audio.mp4'), script: path.join(FIX, 'muestra-01.md'), seconds: 0, usedPexels: false }
+    ? { mp4: path.join(FIX, 'muestra-01.mp4'), mov: path.join(FIX, 'muestra-02.mov'), mute: path.join(FIX, 'sin-audio.mp4'), script: path.join(FIX, 'muestra-01.md'), seconds: 0, usedStock: false }
     : await makeSample(FIX);
   setDbForTests(openDb(path.join(tmp, 'db.sqlite')));
 });

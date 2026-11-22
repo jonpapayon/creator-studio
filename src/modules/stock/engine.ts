@@ -126,7 +126,7 @@ export async function planStock(params: {
   const { provider, ctx } = params;
   const limitations: string[] = [];
   let online = provider.available;
-  if (!provider.available) limitations.push('PEXELS_API_KEY no configurada: solo se usan recursos locales en caché.');
+  if (!provider.available) limitations.push(`${provider.name.toUpperCase()}_API_KEY no configurada: solo se usan recursos locales en caché.`);
 
   // Mejor candidato por concepto (un concepto se busca una vez por video), máximo N conceptos.
   const byConcept = new Map<string, BRollCandidate>();

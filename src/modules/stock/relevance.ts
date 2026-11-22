@@ -46,19 +46,23 @@ export function evaluateAsset(
   if (matches.length === 0) return reject(`no muestra "${concept.id}" (descripción: "${asset.description.slice(0, 60)}")`);
   if (asset.kind === 'video' && (asset.duration ?? 0) < opts.minDuration) return reject(`duración insuficiente (${asset.duration}s)`);
 
-  const portrait = (f: StockFile) => f.height > f.width;
-  // Pantalla completa: vertical con ancho >= 1080. Se elige el archivo más ligero que cumpla.
-  const full = asset.files
-    .filter((f) => portrait(f) && f.width >= opts.output.width * 0.98 && f.height >= opts.output.height * 0.98)
-    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
-  // Tarjeta: el recurso ocupa ~84% del ancho; se aceptan horizontales de alta resolución.
-  const card = asset.files
-    .filter((f) => Math.min(f.width, f.height) >= 1080)
-    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
-  const file = full ?? card ?? null;
-  if (!file) return reject('resolución insuficiente');
-  const layout: 'full' | 'card' = full && asset.kind === 'video' ? 'full' : 'card';
-  let score = matches.length * 2 + (full ? 2 : 0) + (asset.kind === 'video' ? 1.5 : 0);
+  // Calidad: escala necesaria para cubrir el área sin ampliar (nunca se usa material que haya que agrandar)
+  const coverScale = (f: StockFile, w: number, h: number) => Math.max(w / f.width, h / f.height);
+  const MAX_BYTES = 60 * 1024 * 1024; // evita descargas enormes (4K muy largos) en conexiones lentas
+  const lighter = (a: StockFile, b: StockFile) => (a.size ?? a.width * a.height) - (b.size ?? b.width * b.height);
+  const usable = asset.files.filter((f) => (f.size ?? 0) <= MAX_BYTES);
+  // Pantalla completa 1080x1920 (vertical, o 4K horizontal recortado a 9:16 sin ampliar)
+  const full = usable.filter((f) => coverScale(f, opts.output.width, opts.output.height) <= 1.04).sort(lighter)[0];
+  // Tarjeta editorial: ~900 px de ancho, proporción limitada a 0.75–1.25
+  const cardBox = (f: StockFile) => {
+    const ratio = Math.min(1.25, Math.max(0.75, f.height / f.width));
+    return coverScale(f, 900, 900 * ratio);
+  };
+  const card = usable.filter((f) => cardBox(f) <= 1.04).sort(lighter)[0];
+  const file = (asset.kind === 'video' ? full : undefined) ?? card ?? full ?? null;
+  if (!file) return reject('resolución insuficiente para 1080x1920 sin ampliar');
+  const layout: 'full' | 'card' = file === full && asset.kind === 'video' ? 'full' : 'card';
+  let score = matches.length * 2 + (layout === 'full' ? 2 : 0) + (asset.kind === 'video' ? 1.5 : 0) + (file.height > file.width ? 1 : 0);
   score -= Math.min(3, opts.usedBefore * 1.5); // evita repetir constantemente los mismos recursos
   return { accepted: true, score, file, layout, reason: `coincide con: ${matches.join(', ')}` };
 }

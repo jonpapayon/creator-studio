@@ -29,7 +29,7 @@ npm run app            # http://127.0.0.1:4321
 npm run app -- --watch # interfaz + carpeta automática
 ```
 
-- **Dashboard**: proyectos recientes, estado, errores, estado de Whisper/Pexels/música.
+- **Dashboard**: proyectos recientes, estado, errores, estado de Whisper/Pixabay/música.
 - **Nuevo proyecto**: arrastra archivos (o elige los que ya están en `videos/pendientes`), pega el guion, nombre, estilo de subtítulos y perfil de salida.
 - **Procesamiento**: las 8 etapas con progreso **real** (segundos procesados por FFmpeg, porcentaje de whisper, frames renderizados).
 - **Resultado**: reproductor, duración, resolución, abrir carpeta, créditos, descripción sugerida (con botón copiar) y "Volver a procesar".
@@ -52,7 +52,7 @@ Opciones: `--profile preview|standard|high`, `--style editorial|boxed|minimal`, 
 | `<proyecto>.mp4` | 1080×1920, 30 fps, H.264 yuv420p, AAC 48 kHz, `faststart` |
 | `<proyecto>.srt` | subtítulos sincronizados con el video final |
 | `descripcion.txt` | gancho, resumen, llamada a la acción, hashtags y créditos |
-| `creditos.txt` / `.json` | autores y URLs de cada recurso de Pexels y música |
+| `creditos.txt` / `.json` | autores y URLs de cada recurso de Pixabay/Pexels y música |
 | `verificacion.json` | comprobaciones automáticas (resolución, FPS, códecs, duración, sincronía, integridad) |
 
 ## Perfiles

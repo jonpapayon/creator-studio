@@ -56,9 +56,9 @@ describe('pipeline completo', () => {
       expect(edl.camera.length).toBeGreaterThan(0);
       expect(edl.subtitles.cues.length).toBeGreaterThan(5);
       for (const c of edl.subtitles.cues) expect(c.lines.length).toBeLessThanOrEqual(2);
-      if (ENV.pexelsApiKey) {
+      if (ENV.stockProvider === 'pexels' ? ENV.pexelsApiKey : ENV.pixabayApiKey) {
         expect(edl.broll.length).toBeGreaterThan(0);
-        expect(edl.credits.some((c) => c.provider === 'pexels')).toBe(true);
+        expect(edl.credits.some((c) => c.provider === ENV.stockProvider)).toBe(true);
       }
       expect(edl.audio.music?.trackId).toBe('tono-prueba');
 

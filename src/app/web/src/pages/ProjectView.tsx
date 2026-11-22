@@ -75,7 +75,7 @@ export function ProjectView({ id }: { id: string }) {
                   {p.credits.map((c) => (
                     <li key={c.provider + c.assetId}>
                       <span>{c.kind === 'music' ? 'Música' : c.kind === 'video' ? 'Video' : 'Foto'}: {c.author}</span>
-                      <a className="muted" href={c.sourceUrl} target="_blank" rel="noreferrer">{c.provider === 'pexels' ? 'Pexels' : 'Fuente'}</a>
+                      <a className="muted" href={c.sourceUrl} target="_blank" rel="noreferrer">{c.provider === 'pexels' ? 'Pexels' : c.provider === 'pixabay' ? 'Pixabay' : 'Fuente'}</a>
                     </li>
                   ))}
                 </ul>

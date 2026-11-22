@@ -25,7 +25,7 @@ export function Dashboard() {
       {health && (
         <div className="health" style={{ marginBottom: 18 }}>
           <span className={`pill ${health.whisper ? 'done' : 'failed'}`}>Whisper {health.whisperModel}</span>
-          <span className={`pill ${health.pexels ? 'done' : 'queued'}`}>{health.pexels ? 'Pexels conectado' : 'Pexels sin API key'}</span>
+          <span className={`pill ${health.stock ? 'done' : 'queued'}`}>{health.stockProvider === 'pexels' ? 'Pexels' : 'Pixabay'} {health.stock ? 'conectado' : 'sin API key'}</span>
           <span className={`pill ${health.faceDetector ? 'done' : 'queued'}`}>Detección de rostro</span>
           <span className={`pill ${health.musicTracks ? 'done' : 'queued'}`}>{health.musicTracks} pista(s) de música</span>
         </div>

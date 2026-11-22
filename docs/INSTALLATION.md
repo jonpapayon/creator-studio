@@ -30,20 +30,27 @@ npm run app:build      # compila la interfaz web
 2. Copia las fuentes **Inter** y **DM Serif Display** (licencia OFL) a `public/fonts`.
 3. Clona y compila **whisper.cpp v1.9.5** en `vendor/` (AVX2, sin Metal) y descarga `models/ggml-base-q5_1.bin` (57 MB).
 4. Compila `bin/face-detect` (Swift + Apple Vision).
-5. Descarga `chrome-headless-shell 157` dentro de `node_modules/.remotion` (≈95 MB).
+5. Localiza Google Chrome (modo headless nuevo) o descarga Chrome for Testing dentro de `node_modules`.
 6. Crea la base SQLite y `.env` a partir de `.env.example`.
 
-## Configurar Pexels (gratuito)
+## Configurar Pixabay (gratuito, proveedor por defecto)
 
-1. Crea una cuenta en <https://www.pexels.com/join/>.
-2. Solicita tu clave en <https://www.pexels.com/api/new/> (describe el uso: "edición de videos educativos propios").
-3. Pégala en `.env`:
+1. Crea una cuenta o inicia sesión en <https://pixabay.com>.
+2. Abre <https://pixabay.com/api/docs/>: con la sesión iniciada, tu clave aparece en la sección *Parameters → key*.
+3. Pégala en `.env` (archivo oculto; ábrelo con `open -e .env`):
 
    ```
-   PEXELS_API_KEY=tu_clave
+   STOCK_PROVIDER=pixabay
+   PIXABAY_API_KEY=tu_clave
    ```
 
-`.env` está en `.gitignore`: la clave nunca se sube a Git. Sin clave, el sistema funciona igualmente (presentador + gráficos) y registra la limitación.
+Condiciones que el sistema respeta automáticamente: búsquedas cacheadas 24 h, sin descargas masivas (máx. ~12 conceptos por video), límite de 100 solicitudes/min, recursos **descargados** (nunca enlazados), crédito visible "por autor vía Pixabay". Revisa manualmente los recursos con personas reconocibles, marcas o contexto político (Pixabay no garantiza permisos de terceros).
+
+Calidad: la API de video no filtra por orientación y la mayoría de sus videos son horizontales. Un video se usa a pantalla completa solo si el recorte 9:16 no requiere ampliarlo (vertical ≥1080×1920 o 4K horizontal); si no, se muestra como tarjeta editorial. Sin "acceso completo" a la API, las fotos llegan a 1280 px y se usan solo como tarjeta.
+
+**Pexels (alternativa):** `STOCK_PROVIDER=pexels` y `PEXELS_API_KEY=…` (clave en <https://www.pexels.com/api/new/>).
+
+`.env` está en `.gitignore`: las claves nunca se suben a Git. Sin clave, el sistema funciona igualmente (presentador + gráficos) y registra la limitación.
 
 ## Modelos de Whisper
 

@@ -73,9 +73,10 @@ async function main() {
   const env = path.join(ROOT, '.env');
   if (!fs.existsSync(env)) {
     fs.copyFileSync(path.join(ROOT, '.env.example'), env);
-    ok('.env creado desde .env.example (añade tu PEXELS_API_KEY)');
+    ok('.env creado desde .env.example (añade tu PIXABAY_API_KEY)');
   } else ok('.env existente conservado');
-  if (!ENV.pexelsApiKey) warn('PEXELS_API_KEY vacía: el B-roll de stock quedará desactivado hasta configurarla.');
+  const key = ENV.stockProvider === 'pexels' ? ENV.pexelsApiKey : ENV.pixabayApiKey;
+  if (!key) warn(`${ENV.stockProvider.toUpperCase()}_API_KEY vacía: el B-roll de stock quedará desactivado hasta configurarla.`);
 
   console.log('\nListo. Prueba: npm run process -- --input ./videos/pendientes/mi-video.mp4');
 }

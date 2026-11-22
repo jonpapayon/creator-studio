@@ -18,7 +18,7 @@ Cada etapa lee artefactos del paso anterior desde disco y escribe los suyos, de 
 | C. Procesamiento de video | `modules/ingestion`, `modules/analysis` | FFprobe, integridad, unión de tomas, mezzanine CFR, proxy, HDR→SDR, silencios, rostros |
 | D. Transcripción | `modules/transcription` | whisper.cpp, palabras desde tokens, alineación por energía, corrección con guion, SRT |
 | E. Motor editorial | `modules/editorial` | jump cuts, análisis de momentos, puntuación, EDL, descripción para redes |
-| F. Recursos visuales | `modules/stock` | Proveedor Pexels (API oficial), pertinencia semántica, caché, registro de uso |
+| F. Recursos visuales | `modules/stock` | Proveedores Pixabay (por defecto) y Pexels tras una interfaz común (`StockProvider`), pertinencia semántica, caché 24 h, registro de uso |
 | G. Composición y animación | `remotion/` | Presentador + cámara virtual, B-roll, gráficos, subtítulos (3 estilos), identidad |
 | H. Renderizado | `modules/rendering` | Bundle cacheado, servidor de archivos local, perfiles, control de memoria, reintentos |
 | I. Exportación | `modules/export` | Mux AAC 48 kHz, verificación automática, SRT, créditos, descripción |
@@ -40,9 +40,11 @@ Cada etapa lee artefactos del paso anterior desde disco y escribe los suyos, de 
 
 **Marcas de tiempo honestas.** whisper.cpp entrega offsets por token, que **no** son una alineación forzada. Se reconstruyen palabras y se aplica una etapa de **refinamiento por energía** (los límites se ajustan a los ataques/caídas reales del audio). Se probó DTW de whisper.cpp: en este hardware llegaba 130–300 ms tarde frente a los offsets refinados, así que no se usa. La transcripción original se conserva en `transcript.raw.json`; la corregida con guion en `transcript.json` (con `original` en cada palabra cambiada y `suspect` en las dudosas).
 
-**Pertinencia del B-roll.** Un concepto solo se ilustra si (1) está en el léxico de conceptos visualizables, (2) no forma parte de una expresión idiomática ni está negado, y (3) el recurso devuelto por Pexels **contiene en su descripción** (slug/alt) uno de los términos del concepto. Si no hay recurso pertinente, se mantiene al presentador o se usa un gráfico. Nunca se asume que un recurso muestra algo que no muestra.
+**Pertinencia del B-roll.** Un concepto solo se ilustra si (1) está en el léxico de conceptos visualizables, (2) no forma parte de una expresión idiomática ni está negado, y (3) el recurso devuelto por el proveedor **contiene en su descripción** (etiquetas de Pixabay, slug/alt de Pexels) uno de los términos del concepto. Si no hay recurso pertinente, se mantiene al presentador o se usa un gráfico. Nunca se asume que un recurso muestra algo que no muestra.
 
 **Navegador de render fijado.** La build 158 de `chrome-headless-shell` que Remotion descarga por defecto no dispara `requestAnimationFrame` en macOS 15 Intel y el render se bloquea. Se fija la 157 (`CHROME_HEADLESS_VERSION`), descargada dentro del proyecto. `BROWSER_EXECUTABLE` permite usar otro.
+
+**Calidad de stock sin ampliar.** Un recurso se acepta a pantalla completa solo si cubre 1080×1920 sin escalar hacia arriba (vertical o 4K horizontal recortado a 9:16); como tarjeta, si cubre ~900 px de ancho. Se elige el archivo más ligero que cumpla (máx. 60 MB) para no saturar la conexión.
 
 **SQLite nativo.** `node:sqlite` (Node ≥ 22.13) evita compilar módulos nativos. Tablas: `jobs`, `stock_assets`, `stock_usage`, `search_cache`, `processed_inputs`.
 

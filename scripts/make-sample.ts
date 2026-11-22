@@ -1,7 +1,7 @@
 /**
  * Genera material de prueba 100% autorizado:
  *  - Narración en español mexicano con la voz del sistema macOS (say -v Paulina).
- *  - Imagen del presentador: video vertical de Pexels (si hay PEXELS_API_KEY; licencia Pexels)
+ *  - Imagen del presentador: video de una persona hablando del proveedor de stock configurado (Pixabay/Pexels, con licencia)
  *    o, si no, fotogramas sintéticos con reloj de tiempo (para verificar sincronía de cortes).
  *
  *   node --import tsx scripts/make-sample.ts [--out tests/fixtures/generated] [--synthetic]
@@ -14,6 +14,7 @@ import sharp from 'sharp';
 import { ENV } from '../src/shared/env';
 import { ffmpeg } from '../src/shared/exec';
 import { ROOT } from '../src/shared/paths';
+import { createStockProvider } from '../src/modules/stock/factory';
 
 export const SAMPLE_SCRIPT = [
   'Imagina que eres pescador y quieres comprar manzanas.',
@@ -62,21 +63,22 @@ async function syntheticFrames(dir: string, seconds: number, fpsImg: number): Pr
   }
 }
 
-async function pexelsPresenter(dest: string, seconds: number): Promise<boolean> {
-  if (!ENV.pexelsApiKey) return false;
-  const u = new URL('https://api.pexels.com/videos/search');
-  u.searchParams.set('query', 'woman talking to camera');
-  u.searchParams.set('orientation', 'portrait');
-  u.searchParams.set('per_page', '15');
-  const res = await fetch(u, { headers: { Authorization: ENV.pexelsApiKey } });
+/** Presentador de prueba: video de una persona hablando, del proveedor de stock configurado (con licencia). */
+async function stockPresenter(dest: string, seconds: number): Promise<boolean> {
+  const provider = createStockProvider();
+  if (!provider.available) return false;
+  const assets = await provider.searchVideos('woman talking to camera', { orientation: 'portrait', perPage: 30 }).catch(() => []);
+  const ok = (w: number, h: number) => (h > w ? w >= 1080 : h >= 1080);
+  const ranked = assets
+    .filter((a) => /talk|speak|vlog|interview|camera/i.test(a.description) && (a.duration ?? 0) >= Math.min(15, seconds))
+    .flatMap((a) => a.files.filter((f) => ok(f.width, f.height) && (f.size ?? 0) < 80e6).map((f) => ({ a, f })))
+    .sort((x, y) => Number(y.f.height > y.f.width) - Number(x.f.height > x.f.width) || (x.f.size ?? 0) - (y.f.size ?? 0));
+  const pick = ranked[0];
+  if (!pick) return false;
+  const res = await fetch(pick.f.url);
   if (!res.ok) return false;
-  const data = (await res.json()) as { videos: Array<{ id: number; duration: number; url: string; user: { name: string }; video_files: Array<{ width: number; height: number; link: string; file_type: string }> }> };
-  const v = data.videos.find((x) => x.duration >= Math.min(20, seconds) && x.video_files.some((f) => f.height >= 1920 && f.width >= 1080 && f.height > f.width));
-  if (!v) return false;
-  const f = v.video_files.filter((x) => x.height >= 1920 && x.height > x.width && x.file_type === 'video/mp4').sort((a, b) => a.height - b.height)[0]!;
-  const buf = Buffer.from(await (await fetch(f.link)).arrayBuffer());
-  fs.writeFileSync(dest, buf);
-  fs.writeFileSync(dest + '.credit.json', JSON.stringify({ provider: 'pexels', id: v.id, author: v.user.name, url: v.url, license: 'Pexels License' }, null, 2));
+  fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
+  fs.writeFileSync(dest + '.credit.json', JSON.stringify({ provider: pick.a.provider, id: pick.a.id, author: pick.a.author, url: pick.a.pageUrl, license: pick.a.license }, null, 2));
   return true;
 }
 
@@ -89,9 +91,9 @@ export async function makeSample(outDir: string, opts: { synthetic?: boolean } =
 
   const presenter = path.join(outDir, 'presenter.mp4');
   let source: string[];
-  let usedPexels = false;
-  if (!opts.synthetic && (fs.existsSync(presenter) || (await pexelsPresenter(presenter, seconds)))) {
-    usedPexels = true;
+  let usedStock = false;
+  if (!opts.synthetic && (fs.existsSync(presenter) || (await stockPresenter(presenter, seconds)))) {
+    usedStock = true;
     // Bucle del video del presentador si es más corto que la narración
     source = ['-stream_loop', '-1', '-i', presenter];
   } else {
@@ -116,7 +118,7 @@ export async function makeSample(outDir: string, opts: { synthetic?: boolean } =
   const mute = path.join(outDir, 'sin-audio.mp4');
   await ffmpeg(['-i', mp4, '-t', '4', '-an', '-c:v', 'copy', mute]);
   fs.writeFileSync(path.join(outDir, 'muestra-01.md'), SAMPLE_SCRIPT_CLEAN);
-  return { mp4, mov, mute, script: path.join(outDir, 'muestra-01.md'), seconds, usedPexels };
+  return { mp4, mov, mute, script: path.join(outDir, 'muestra-01.md'), seconds, usedStock };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

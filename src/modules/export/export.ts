@@ -4,6 +4,7 @@ import { ffmpeg } from '../../shared/exec';
 import { PATHS } from '../../shared/paths';
 import type { Credit, Edl } from '../../shared/schemas';
 import { toSrt } from '../transcription/srt';
+import { PROVIDER_HOME, PROVIDER_LABEL } from '../stock/factory';
 
 /** Une el video renderizado (sin audio) con la mezcla final: AAC 48 kHz, +faststart para redes. */
 export async function muxFinal(videoFile: string, audioWav: string, outFile: string, durationSec: number): Promise<void> {
@@ -27,8 +28,10 @@ export function creditsText(projectName: string, credits: Credit[]): string {
   const lines = [`CRÉDITOS — ${projectName}`, ''];
   const stock = credits.filter((c) => c.kind !== 'music');
   if (stock.length) {
-    lines.push('Recursos visuales (Pexels — https://www.pexels.com):');
-    for (const c of stock) lines.push(`- ${c.kind === 'video' ? 'Video' : 'Foto'} de ${c.author}${c.authorUrl ? ` (${c.authorUrl})` : ''}: ${c.sourceUrl}  [${c.license}]`);
+    for (const prov of [...new Set(stock.map((c) => c.provider))]) {
+      lines.push(`Recursos visuales (${PROVIDER_LABEL[prov] ?? prov} — ${PROVIDER_HOME[prov] ?? ''}):`);
+      for (const c of stock.filter((x) => x.provider === prov)) lines.push(`- ${c.kind === 'video' ? 'Video' : 'Foto'} por ${c.author} vía ${PROVIDER_LABEL[prov] ?? prov}${c.authorUrl ? ` (${c.authorUrl})` : ''}: ${c.sourceUrl}  [${c.license}]`);
+    }
     lines.push('');
   }
   const music = credits.filter((c) => c.kind === 'music');
