@@ -55,6 +55,7 @@ npm run process -- --project <id> --from editorial   # fuerza desde una etapa co
 | `Waiting for root component to load … not cleared` | build de chrome-headless-shell que no dispara `requestAnimationFrame` en macOS Intel (ocurre con la 158) | el proyecto fija la 157. Prueba otra con `CHROME_HEADLESS_VERSION=…` o usa Chrome instalado: `BROWSER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"` |
 | Render muy lento | CPU de 4 núcleos | usa `--profile preview` para revisar; cierra apps pesadas; el perfil `high` es ~2× más lento |
 | `Render falló (intento 1)` y reintenta | memoria insuficiente | automático: reintenta con concurrencia 1 y cachés menores (misma calidad). Si persiste, cierra apps y reintenta |
+| El progreso se queda fijo (p. ej. "Frames renderizados 95/1183") | un frame queda bloqueado en Chrome y el codificador espera indefinidamente | automático: un *watchdog* cancela el render tras 90 s sin progreso (`RENDER_STALL_MS`) y reintenta con concurrencia 1 |
 | `Verificación fallida` | el MP4 no cumple resolución/FPS/códec/duración | revisa `exports/<id>/verificacion.json` y el log |
 
 ## Pexels

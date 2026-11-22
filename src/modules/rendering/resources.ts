@@ -37,7 +37,10 @@ export interface RenderPlan {
 export function planRender(profile: RenderProfile, attempt = 0, availBytes = availableMemoryBytes()): RenderPlan {
   const gb = availBytes / 1024 ** 3;
   const cores = os.cpus().length;
-  let concurrency = gb >= 4 ? Math.min(4, Math.max(1, Math.floor(cores / 2))) : gb >= 2.5 ? 2 : 1;
+  // Con Chrome en modo headless nuevo, concurrencia > 1 se bloqueó de forma intermitente en este Mac
+  // (un frame nunca termina). Por defecto 1; RENDER_CONCURRENCY permite subirla bajo tu responsabilidad.
+  const maxConc = Math.max(1, Number(process.env.RENDER_CONCURRENCY || 1));
+  let concurrency = Math.min(maxConc, gb >= 4 ? Math.max(1, Math.floor(cores / 2)) : gb >= 2.5 ? 2 : 1);
   let cache = gb >= 4 ? 768 : gb >= 2.5 ? 512 : 256;
   let threads = 2;
   // Reintentos: se reduce la carga intermedia, nunca la calidad final.

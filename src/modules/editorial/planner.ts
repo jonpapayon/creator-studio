@@ -197,7 +197,7 @@ export function planEdit(input: PlannerInput): Edl {
       if (m.enumeration !== null) {
         g = {
           id: '', start: s.start, end: Math.min(s.end + 0.3, s.start + 3.2), type: maxEnum >= 2 ? 'progress' : 'label', placement: 'top',
-          props: { index: m.enumeration, total: Math.max(maxEnum, m.enumeration), text: keyPhrase(m, 4) },
+          props: { index: m.enumeration, total: Math.max(maxEnum, m.enumeration), text: keyPhrase(m, 5) },
           reason: `Enumeración: punto ${m.enumeration}${maxEnum >= 2 ? ` de ${maxEnum}` : ''}`,
         };
       } else if (m.tags.includes('conclusion') && s.end - s.start > 1.2) {

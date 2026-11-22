@@ -23,3 +23,4 @@ out/
 tests/fixtures/generated/
 *.log
 .DS_Store
+.playwright-mcp/

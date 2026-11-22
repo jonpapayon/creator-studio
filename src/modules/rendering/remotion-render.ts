@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundle } from '@remotion/bundler';
-import { ensureBrowser, renderMedia, selectComposition } from '@remotion/renderer';
+import { ensureBrowser, makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import type { Brand } from '../../shared/brand';
 import type { StageContext } from '../../shared/events';
 import { PATHS } from '../../shared/paths';
@@ -12,6 +12,8 @@ import { startFileServer } from './file-server';
 import { availableMemoryBytes, MIN_MEMORY_TO_RENDER, planRender, type RenderPlan } from './resources';
 
 const COMPOSITION_ID = 'CreatorStudioMain';
+/** Tiempo máximo sin avanzar ningún frame antes de considerar el render bloqueado. */
+const STALL_MS = Number(process.env.RENDER_STALL_MS || 90_000);
 
 /**
  * Navegador de render.
@@ -127,7 +129,21 @@ export async function renderVideo(params: {
       try {
         const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps, logLevel: 'error', browserExecutable, chromeMode });
         const total = composition.durationInFrames;
+        // Watchdog: si no avanza ningún frame en STALL_MS, se cancela y se reintenta con menos carga
+        const { cancelSignal, cancel } = makeCancelSignal();
+        let lastAdvance = Date.now();
+        let lastCount = -1;
+        let stalled = false;
+        const watchdog = setInterval(() => {
+          if (Date.now() - lastAdvance > STALL_MS) {
+            stalled = true;
+            log.warn(`Render sin progreso durante ${STALL_MS / 1000}s (frames ${lastCount}/${total}); se cancela`);
+            cancel();
+          }
+        }, 5000);
+        try {
         await renderMedia({
+          cancelSignal,
           serveUrl,
           composition,
           inputProps,
@@ -150,10 +166,21 @@ export async function renderVideo(params: {
           timeoutInMilliseconds: 120_000,
           logLevel: 'error',
           onProgress: ({ renderedFrames, encodedFrames, stitchStage }) => {
+            const count = renderedFrames + encodedFrames;
+            if (count !== lastCount) {
+              lastCount = count;
+              lastAdvance = Date.now();
+            }
             const frac = stitchStage === 'muxing' ? 0.99 : (renderedFrames + encodedFrames) / (2 * total);
             ctx.progress(0.03 + 0.96 * frac, `Frames renderizados ${renderedFrames}/${total} · codificados ${encodedFrames}/${total}`);
           },
         });
+        } catch (e) {
+          if (stalled) throw new Error(`Render bloqueado (sin progreso ${STALL_MS / 1000}s)`);
+          throw e;
+        } finally {
+          clearInterval(watchdog);
+        }
         return { file: params.outFile, plan, attempts: attempt + 1, seconds: Math.round((Date.now() - t0) / 1000) };
       } catch (e) {
         lastErr = e;
