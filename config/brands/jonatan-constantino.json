@@ -1,0 +1,76 @@
+{
+  "id": "jonatan-constantino",
+  "name": "JONATAN CONSTANTINO",
+  "tagline": "Curiosidad para entender el mundo",
+  "colors": {
+    "black": "#171717",
+    "ivory": "#F1EDE3",
+    "gold": "#B88A53",
+    "gray": "#69747B",
+    "white": "#FFFFFF"
+  },
+  "fonts": {
+    "display": {
+      "family": "DM Serif Display",
+      "files": [
+        {
+          "file": "fonts/dm-serif-display-400.woff2",
+          "weight": 400,
+          "style": "normal"
+        },
+        {
+          "file": "fonts/dm-serif-display-400-italic.woff2",
+          "weight": 400,
+          "style": "italic"
+        }
+      ]
+    },
+    "text": {
+      "family": "Inter",
+      "files": [
+        {
+          "file": "fonts/inter-400.woff2",
+          "weight": 400,
+          "style": "normal"
+        },
+        {
+          "file": "fonts/inter-600.woff2",
+          "weight": 600,
+          "style": "normal"
+        },
+        {
+          "file": "fonts/inter-700.woff2",
+          "weight": 700,
+          "style": "normal"
+        },
+        {
+          "file": "fonts/inter-800.woff2",
+          "weight": 800,
+          "style": "normal"
+        }
+      ]
+    }
+  },
+  "subtitles": {
+    "weight": 700,
+    "size": 70,
+    "activeColor": "#F1EDE3",
+    "baseColor": "#FFFFFF",
+    "emphasisColor": "#D9AE73"
+  },
+  "stockBlocklist": [
+    "luxury",
+    "lamborghini",
+    "ferrari",
+    "rolex",
+    "yacht",
+    "mansion",
+    "supercar",
+    "lambo",
+    "casino",
+    "cash-pile",
+    "money-rain",
+    "bitcoin-gold",
+    "private-jet"
+  ]
+}

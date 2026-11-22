@@ -1,0 +1,6 @@
+{
+  "$comment": "Valores por defecto para proyectos nuevos. Cada proyecto guarda su propia copia en project.json (settings) y puede modificarse sin tocar código.",
+  "brand": "jonatan-constantino",
+  "subtitles": { "style": "editorial" },
+  "output": { "profile": "standard" }
+}

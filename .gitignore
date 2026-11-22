@@ -1,0 +1,25 @@
+node_modules/
+.env
+.env.local
+# Medios y artefactos pesados: nunca en Git
+videos/**/*
+!videos/**/.gitkeep
+projects/*
+!projects/.gitkeep
+exports/*
+!exports/.gitkeep
+cache/*
+!cache/.gitkeep
+database/*
+!database/.gitkeep
+library/music/*
+!library/music/.gitkeep
+!library/music/library.example.json
+models/
+vendor/
+bin/
+dist/
+out/
+tests/fixtures/generated/
+*.log
+.DS_Store

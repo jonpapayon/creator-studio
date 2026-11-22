@@ -1,0 +1,12 @@
+[
+  {
+    "id": "ejemplo-calma-01",
+    "file": "ejemplo-calma-01.mp3",
+    "title": "Nombre de la pista",
+    "artist": "Nombre del autor",
+    "license": "CC BY 4.0 (o la licencia exacta que te otorgaron)",
+    "sourceUrl": "https://url-donde-obtuviste-la-pista",
+    "attributionRequired": true,
+    "mood": "calma"
+  }
+]
