@@ -37,14 +37,20 @@ export async function syncWords(params: {
     const wav16 = path.join(dir, `${key}.16k.wav`);
     const x16 = downsample3(samples);
     writeWav(wav16, { sampleRate: 16000, channels: [x16] });
-    const raw = await runWhisper({ wav: wav16, outBase: path.join(dir, `${key}.whisper`), model, language: params.language, prompt: narration });
-    const t = buildTranscript(raw, model, dur, energyProfile(x16, 16000, -35));
-    const heard = t.segments.flatMap((s) => s.words);
-    const retimed = retimeToText(narration, heard);
-    if (retimed) result = { words: retimed, method: 'whisper' };
+    // Con el guion como pista whisper suele afinar, pero a veces alucina (p. ej. «No.»): si no alinea, se reintenta sin pista
+    for (const prompt of [narration, '']) {
+      const raw = await runWhisper({ wav: wav16, outBase: path.join(dir, `${key}.whisper`), model, language: params.language, prompt });
+      const t = buildTranscript(raw, model, dur, energyProfile(x16, 16000, -35));
+      const retimed = retimeToText(narration, t.segments.flatMap((s) => s.words));
+      if (retimed) {
+        result = { words: retimed, method: 'whisper' };
+        break;
+      }
+    }
     for (const f of [wav16, path.join(dir, `${key}.whisper.json`)]) fs.rmSync(f, { force: true });
   } catch {
-    // whisper no disponible: se mantiene el reparto proporcional
+    // whisper no disponible o fallo pasajero: reparto proporcional, sin guardarlo en caché (se reintentará)
+    return result;
   }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(cacheFile, JSON.stringify(result));

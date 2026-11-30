@@ -76,6 +76,18 @@ export type VideoFormat = '9:16' | '1:1' | '16:9';
 export type Intensity = 'low' | 'medium' | 'high';
 export type Composition = import('../../../shared/storyboard').CompositionType;
 export type QualityReport = import('../../../shared/quality').QualityReport;
+export type VoiceStyle = import('../../../shared/narration').VoiceStyle;
+export type NarrationSegment = import('../../../shared/narration').NarrationSegment;
+export type VoiceEntry = import('../../../modules/director/narration/providers').VoiceEntry;
+export interface VoiceSample {
+  audio: string;
+  durationSec: number;
+  segments: NarrationSegment[];
+  prosody: { withinStd: number; wordsPerSec: number; f0Hz: number | null };
+  generatedMs: number;
+  cost: number | null;
+  text: string;
+}
 
 export interface VideoRequest {
   prompt: string;
@@ -85,6 +97,8 @@ export interface VideoRequest {
   language: 'es' | 'en';
   voice: string | null;
   voiceSpeed: number;
+  voiceStyle: VoiceStyle;
+  allowPaid: boolean;
   intensity: Intensity;
   music: boolean;
   musicMode: 'auto' | 'library' | 'synth';
@@ -102,7 +116,7 @@ export interface DirectorOptions {
   styles: Array<{ id: string; name: string; description: string; available: boolean; palette: Record<string, string> | null; look?: StyleLook }>;
   intensities: Array<{ id: Intensity; name: string; detail: string }>;
   languages: Array<{ id: 'es' | 'en'; name: string }>;
-  voices: Array<{ id: string; name: string; locale: string }>;
+  voices: VoiceEntry[];
   defaultVoice: { es: string | null; en: string | null };
   ttsError: string | null;
   creative: { provider: 'claude' | 'offline'; model: string | null };
@@ -185,9 +199,12 @@ export const director = {
     req<{ storyboard: DirectorStoryboard }>(`/api/director/projects/${id}/scenes/${sceneId}/regenerate`, jsonPost({ mode, instruction })),
   preview: (id: string) => req<PreviewData>(`/api/director/projects/${id}/preview`, { method: 'POST' }),
   openFolder: (id: string) => req(`/api/director/projects/${id}/open-folder`, { method: 'POST' }),
+  voices: () => req<{ voices: VoiceEntry[]; defaults: { es: string; en: string }; sample: { es: string; en: string } }>('/api/director/voices'),
+  voiceSample: (body: { voice: string; speed: number; language: 'es' | 'en'; style: VoiceStyle; text?: string; projectId?: string; allowPaid?: boolean }) => req<VoiceSample>('/api/director/voice-sample', jsonPost(body)),
+  regenerateNarration: (id: string, body: { voice: string; voiceSpeed: number; voiceStyle: VoiceStyle; allowPaid: boolean; render?: boolean }) => req<{ ok: true }>(`/api/director/projects/${id}/narration`, jsonPost(body)),
   /** Devuelve una URL de objeto con el WAV de muestra de la voz. */
-  async previewVoice(voice: string, speed: number, language: 'es' | 'en'): Promise<string> {
-    const r = await fetch('/api/director/voice-preview', jsonPost({ voice, speed, language }));
+  async previewVoice(voice: string, speed: number, language: 'es' | 'en', style?: VoiceStyle, allowPaid = false): Promise<string> {
+    const r = await fetch('/api/director/voice-preview', jsonPost({ voice, speed, language, style, allowPaid }));
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'No se pudo generar la muestra');
     return URL.createObjectURL(await r.blob());
   },

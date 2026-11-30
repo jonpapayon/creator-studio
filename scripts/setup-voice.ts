@@ -37,3 +37,19 @@ for (const v of VOICES) {
   }
 }
 console.log('Piper listo. Voz por defecto del Director: es_MX-claude-high.');
+
+/* Opcional: Chatterbox Multilingual (expresivo, lento en CPU). `npm run setup:voice -- --chatterbox` */
+if (process.argv.includes('--chatterbox')) {
+  const cvenv = path.join(path.dirname(PIPER_BIN), '..', '..', '..', 'chatterbox', 'venv');
+  const pip = path.join(cvenv, 'bin', 'pip');
+  if (!fs.existsSync(pip)) await run('python3', ['-m', 'venv', cvenv]);
+  console.log('Instalando Chatterbox (varios GB; puede tardar)…');
+  // En Mac Intel la última PyTorch disponible es 2.2.2: se usan las versiones compatibles
+  const intelMac = process.platform === 'darwin' && process.arch === 'x64';
+  const torch = intelMac ? ['torch==2.2.2', 'torchaudio==2.2.2'] : ['torch==2.6.0', 'torchaudio==2.6.0'];
+  await run(pip, ['install', '-q', ...torch, 'numpy<2', 'setuptools<81']);
+  await run(pip, ['install', '-q', '--no-deps', 'chatterbox-tts==0.1.4']);
+  await run(pip, ['install', '-q', '--only-binary=:all:', 'llvmlite==0.43.0', 'numba==0.60.0']);
+  await run(pip, ['install', '-q', 'librosa==0.11.0', 's3tokenizer', 'transformers==4.46.3', 'tokenizers<0.21', 'diffusers==0.29.0', 'resemble-perth>=1.0.0', 'conformer==0.3.2', 'safetensors==0.5.3', 'pyloudnorm', 'omegaconf', 'numpy<2', 'numba==0.60.0', 'llvmlite==0.43.0']);
+  console.log('Chatterbox listo (el modelo, ~3 GB, se descarga en la primera generación). Voz de referencia: assets/voices/aldo-es-mx.wav');
+}

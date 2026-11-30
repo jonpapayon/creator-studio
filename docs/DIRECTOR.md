@@ -17,9 +17,28 @@ API: `GET /api/director/options` · `PUT …/:id/storyboard` · `POST …/:id/sc
 
 Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style explainer-motion|editorial-brutalist|brutalist-signal|digital-systems|documentary` · `--lang es|en` · `--voice Paulina` · `--speed 0.8–1.25` · `--intensity low|medium|high` · `--music-mode auto|library|synth` · `--sfx-volume -18` · `--no-sfx-cues` · `--verbatim` · `--no-music` · `--no-sfx` · `--no-subtitles` · `--offline`. El prompt admite hasta 8000 caracteres (también se puede pasar un archivo con `--prompt-file guion.md`).
 
-## Voz
+## Voz (Natural Voice Engine)
 
-Con Piper instalado (`npm run setup:voice`: entorno Python en `vendor/piper/venv` y voces en `models/piper`), la voz por defecto es **Claude · neural (México)** (`piper:es_MX-claude-high`, Apache-2.0); también está **Ald · neural (México)** (`es_MX-ald-medium`, Unlicense). Las voces de macOS siguen en el selector. `DIRECTOR_TTS=auto|piper|macos-say` fuerza un motor. Piper genera a 22,05 kHz y se remuestrea a 48 kHz; los subtítulos se alinean igual con whisper.
+`src/shared/narration.ts` + `src/modules/director/narration/` + `src/modules/audio/voice-chain.ts`.
+
+1. **Inteligencia de narración**: el guion se divide en frases y cada una recibe papel (gancho, pregunta, frase clave, explicación, cambio de contexto, enumeración, remate), palabras de énfasis (idea visual de la escena, intensificadores, cifras, acento final), pausa posterior según su sentido (más tras una pregunta, un gancho o antes de un giro; menos dentro de una escena), pausas internas en puntos suspensivos y dos puntos, ritmo relativo y una instrucción de interpretación en español.
+2. **Síntesis por frase** con el proveedor de la voz elegida, que aplica **solo lo que su motor admite** (la interfaz lo indica en cada voz; nada se simula):
+
+| Proveedor | Coste | Pausas | Ritmo por frase | Énfasis | Instrucciones | Expresividad | Velocidad en este Mac |
+|---|---|---|---|---|---|---|---|
+| Piper (Aldo, Claude) | gratis, local | insertadas | ✓ | – | – | ruido de generación | ≈0,2 s por s de audio |
+| Chatterbox Multilingual (Aldo, voz de referencia de dominio público) | gratis, local | insertadas | – | – | – | ✓ (exaggeration) | ≈25–30 s por s de audio |
+| Azure (Jorge, Dalia es-MX) | **de pago** (nivel gratuito 0,5 M caracteres/mes) | SSML | ✓ | ✓ (prosodia) | – | – | nube |
+| OpenAI gpt-4o-mini-tts | **de pago** (≈US$0,015/min) | insertadas | ✓ | – | ✓ | por instrucción | nube |
+| macOS `say` | gratis | insertadas | ✓ | ✓ (`[[emph +]]`) | – | – | instantánea |
+
+   Las voces de pago no se usan sin autorización explícita (`allowPaid`: casilla de coste en la interfaz o `--allow-paid`); el coste estimado se muestra antes. Claves en `.env`: `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION`, `OPENAI_API_KEY`.
+3. **Postproducción por frase** (sin efectos audibles): recorte de silencios internos > 420 ms, nivelación del habla a −20 dBFS RMS (consistencia entre frases), paso alto 75 Hz, −1,5 dB en 280 Hz, +1,5 dB en 3,2 kHz, compresión 2:1 con rodilla suave y fundidos de 4 ms. La mezcla final aplica ducking de la música, −14 LUFS y limitador.
+4. **Duración sin deformar la voz**: ya no se ralentiza la narración para llenar el tiempo pedido. Si sobra, se alargan los planos (máx. 1,5 s por escena, con prioridad a ganchos, frases clave y remate); si falta, el ritmo sube como mucho un 8 %. La pausa entre escenas es la del sentido de la frase y la línea de tiempo, los subtítulos (whisper) y las apariciones sincronizadas se recalculan con la voz real.
+
+**Voice Studio** (`#/voces`, o «Voz y narración» en un proyecto: `#/voces?project=<id>`): voces de todos los proveedores con calidad, velocidad, coste y capacidades; velocidad, expresividad, intensidad y pausas; muestra de 10–15 s (texto propio o las primeras frases del guion) con el análisis de cada frase; comparación de varias voces con métricas de prosodia (variación de tono, palabras/s); «Usar en el proyecto y regenerar narración» cambia la voz sin tocar el storyboard ni llamar a la IA (las escenas se vuelven a renderizar porque subtítulos y animaciones siguen a cada palabra).
+
+Instalación: `npm run setup:voice` (Piper). Chatterbox se instala aparte en `vendor/chatterbox/venv` (en Mac Intel con PyTorch 2.2.2, `chatterbox-tts==0.1.4`, `transformers==4.46.3`); el script `scripts/tts/chatterbox_runner.py` carga el modelo una vez por video. Su audio lleva la marca de agua imperceptible de Resemble (Perth). Voz de referencia: `assets/voices/aldo-es-mx.wav` (dataset Ald, Unlicense).
 
 ## Guion literal
 
@@ -77,6 +96,11 @@ Todos leen los tokens del estilo (no ramifican por nombre) y hacen aparecer sus 
 | `photo-focus` | `assetQuery` | sustantivos concretos |
 | `collage` | 0–4 etiquetas + foto opcional | contexto, palabras clave |
 | `end-card` | `label` = marca, texto = lema, contacto opcional | cierre de marca |
+| `network-title` | texto + énfasis | gancho: palabras por golpes sobre una red de datos que se forma |
+| `data-scatter` | 3–6 fuentes (chats, ventas, citas, clientes, Excel, cancelaciones…) | información dispersa y sin conectar |
+| `data-converge` | las mismas fuentes + `label` (núcleo) | caos → sistema conectado |
+| `query` | `items[0]` = pregunta, resto = filas; `label` = intro · bars · list · heatmap · segments | interfaz de consulta al negocio (cifras siempre ilustrativas y rotuladas) |
+| `statement-close` | texto = frase final, `label` = wordmark, sitio web opcional | cierre editorial a pantalla completa |
 
 Además: fondo animado, cámara (push-in/drift), transiciones (cut, fade, slide-up, wipe, zoom), escenas **en negativo** (`inverted`: paleta oscura del estilo, también para los subtítulos) e iconos vectoriales propios (`src/remotion/director/icons.tsx`, sin logotipos de marcas). Los subtítulos van en una banda reservada que no se solapa con el contenido.
 

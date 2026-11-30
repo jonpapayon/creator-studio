@@ -36,6 +36,16 @@ export const VideoRequestSchema = z.object({
   voice: z.string().nullable().default(null),
   /** Multiplicador de velocidad de la voz (1 = natural). */
   voiceSpeed: z.number().min(0.8).max(1.25).default(1),
+  /** Dirección de la narración (Natural Voice Engine): expresividad, intensidad y pausas. */
+  voiceStyle: z
+    .object({
+      expressiveness: z.number().min(0).max(1).default(0.6),
+      intensity: z.number().min(0).max(1).default(0.5),
+      pauses: z.enum(['tight', 'natural', 'relaxed']).default('natural'),
+    })
+    .default({ expressiveness: 0.6, intensity: 0.5, pauses: 'natural' }),
+  /** Autoriza usar una voz de pago (API externa) para este video. */
+  allowPaid: z.boolean().default(false),
   intensity: IntensitySchema.default('medium'),
   music: z.boolean().default(true),
   /**
@@ -78,6 +88,11 @@ export const COMPOSITIONS = [
   'flow',
   'collage',
   'end-card',
+  'network-title',
+  'data-scatter',
+  'data-converge',
+  'query',
+  'statement-close',
 ] as const;
 export const CompositionSchema = z.enum(COMPOSITIONS);
 
@@ -99,6 +114,11 @@ export const COMPOSITION_LABELS: Record<(typeof COMPOSITIONS)[number], string> =
   flow: 'Flujo de automatización',
   collage: 'Collage editorial',
   'end-card': 'Cierre de marca',
+  'network-title': 'Titular con red de datos',
+  'data-scatter': 'Información dispersa',
+  'data-converge': 'Datos que se conectan',
+  query: 'Consulta al negocio (interfaz)',
+  'statement-close': 'Cierre con frase final',
 };
 export type CompositionType = z.infer<typeof CompositionSchema>;
 
@@ -124,7 +144,14 @@ export const ITEM_RULES: Partial<Record<CompositionType, { min: number; max: num
   flow: { min: 2, max: 4, chars: 18 },
   collage: { min: 0, max: 4, chars: 22 },
   'end-card': { min: 0, max: 1, chars: 40 },
+  'data-scatter': { min: 3, max: 6, chars: 22 },
+  'data-converge': { min: 3, max: 6, chars: 22 },
+  query: { min: 1, max: 5, chars: 56 },
+  'statement-close': { min: 0, max: 1, chars: 40 },
 };
+
+/** Visualizaciones de la interfaz de consulta (query): el modo va en visual.label. */
+export const QUERY_MODES = ['intro', 'bars', 'list', 'heatmap', 'segments'] as const;
 
 export const VisualSchema = z.object({
   /** Palabra o expresión del texto en pantalla que se destaca (debe aparecer en él). */
@@ -192,6 +219,8 @@ export const SceneSchema = z
     if (s.composition === 'bar-chart' && v.series.length === 0) issue('bar-chart requiere series', ['visual', 'series']);
     if (s.composition === 'split-screen' && (!v.label || v.label.split('|').length !== 2)) issue('split-screen requiere label con dos encabezados «A|B»', ['visual', 'label']);
     if (s.composition === 'end-card' && !v.label) issue('end-card requiere label (nombre de la marca)', ['visual', 'label']);
+    if (s.composition === 'statement-close' && !v.label) issue('statement-close requiere label (nombre de la marca)', ['visual', 'label']);
+    if (s.composition === 'query' && !(QUERY_MODES as readonly string[]).includes(v.label ?? '')) issue(`query requiere label con el modo: ${QUERY_MODES.join(', ')}`, ['visual', 'label']);
     if (s.composition === 'photo-focus' && !v.assetQuery) issue('photo-focus requiere assetQuery', ['visual', 'assetQuery']);
   });
 export type Scene = z.infer<typeof SceneSchema>;
@@ -221,9 +250,10 @@ export const StoryboardSchema = z
     });
     // Evitar plantillas repetitivas: no más de 2 composiciones iguales seguidas.
     for (let i = 2; i < sb.scenes.length; i++) {
-      const [a, b, c] = [sb.scenes[i - 2]!, sb.scenes[i - 1]!, sb.scenes[i]!];
-      if (a.composition === b.composition && b.composition === c.composition) {
-        ctx.addIssue({ code: 'custom', message: `Tres escenas seguidas con ${c.composition}: varía la composición`, path: ['scenes', i, 'composition'] });
+      // La interfaz de consulta cuenta por modo: cada visualización es distinta
+      const [a, b, c] = [sb.scenes[i - 2]!, sb.scenes[i - 1]!, sb.scenes[i]!].map((x) => (x.composition === 'query' ? `query:${x.visual.label}` : x.composition));
+      if (a === b && b === c) {
+        ctx.addIssue({ code: 'custom', message: `Tres escenas seguidas con ${c}: varía la composición`, path: ['scenes', i, 'composition'] });
       }
     }
   });

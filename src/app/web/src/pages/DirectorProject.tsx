@@ -136,6 +136,7 @@ export function DirectorProject({ id }: { id: string }) {
               <a className="btn ghost" href={`/api/director/projects/${id}/srt`}>Subtítulos .srt</a>
               <button className="btn ghost" onClick={() => director.openFolder(id)}>Abrir carpeta</button>
               <button className="btn ghost" onClick={run} title="Vuelve a renderizar con el storyboard actual, sin llamar a la IA">Volver a renderizar</button>
+              <a className="btn ghost" href={`#/voces?project=${id}`} title="Cambiar voz o interpretación y regenerar solo la narración">Voz y narración</a>
             </div>
             {d.report?.music && (
               <p className="muted">Música: {d.report.music.source === "none" ? "sin música" : d.report.music.title}</p>

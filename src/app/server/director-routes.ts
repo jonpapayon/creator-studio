@@ -12,7 +12,9 @@ import { loadMusicLibrary } from '../../modules/audio/music';
 import { writeWav } from '../../modules/audio/wav';
 import { hasAnthropicCredentials } from '../../modules/director/llm';
 import { createDirectorProject, DIRECTOR_JOB_PREFIX, directorPaths, listDirectorProjects, loadDirectorState, storyboardHash, updateDirectorState } from '../../modules/director/store';
-import { createVoiceProvider } from '../../modules/director/voice';
+import { defaultVoiceId, estimateCost, narrateScenes, voiceCatalog } from '../../modules/director/narration/engine';
+import { prosodyReport } from '../../modules/director/narration/metrics';
+import { DEFAULT_VOICE_STYLE } from '../../shared/narration';
 import { enqueue } from '../../modules/pipeline/queue';
 import { readJson, writeJson } from '../../modules/projects/store';
 import { createCreativeStack, prepareProjectTimeline } from '../../modules/director/pipeline';
@@ -29,7 +31,36 @@ export interface Helpers {
 }
 
 /** Estilos previstos: el selector los muestra, pero solo se pueden elegir los implementados. */
-const VOICE_SAMPLE = { es: 'Así sonará la narración de tu video.', en: 'This is how your video narration will sound.' } as const;
+/** Texto de muestra (~12 s): gancho, pregunta, frase clave y remate, para oír la dirección completa. */
+const VOICE_SAMPLE = {
+  es: '¿Sabías que muchos negocios pierden clientes todos los días sin darse cuenta? No es falta de interés. Es que nadie responde a tiempo. Y ahí está la oportunidad.',
+  en: 'Did you know that many businesses lose customers every day without noticing? It is not a lack of interest. Nobody answers in time. And that is the opportunity.',
+} as const;
+
+const StyleSchema = z.object({ expressiveness: z.number().min(0).max(1), intensity: z.number().min(0).max(1), pauses: z.enum(['tight', 'natural', 'relaxed']) });
+const SampleSchema = z.object({
+  voice: z.string().min(1).max(80),
+  speed: z.number().min(0.8).max(1.25).default(1),
+  language: z.enum(['es', 'en']).default('es'),
+  style: StyleSchema.default(DEFAULT_VOICE_STYLE),
+  /** Texto propio o las primeras frases del guion de un proyecto. */
+  text: z.string().max(600).optional(),
+  projectId: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  allowPaid: z.boolean().default(false),
+});
+
+/** Primeras frases del guion de un proyecto (~12–15 s de voz). */
+function projectSampleText(id: string): string | null {
+  const p = directorPaths(id);
+  if (!fs.existsSync(p.storyboard)) return null;
+  const sb = StoryboardSchema.parse(readJson(p.storyboard));
+  let text = '';
+  for (const s of sb.scenes) {
+    if (text.split(/\s+/).length >= 30) break;
+    text = `${text} ${s.narration}`.trim();
+  }
+  return text;
+}
 
 const previews = new Map<string, ReturnType<typeof prepareProjectTimeline>>();
 
@@ -43,14 +74,9 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
   const method = req.method ?? 'GET';
 
   if (parts[2] === 'options' && method === 'GET') {
-    let voices: Array<{ id: string; name: string; locale: string }> = [];
-    let ttsError: string | null = null;
-    try {
-      voices = await createVoiceProvider().listVoices();
-    } catch (e) {
-      ttsError = (e as Error).message;
-    }
-    const tts = ttsError ? null : createVoiceProvider();
+    const catalog = await voiceCatalog();
+    const voices = catalog.filter((v) => /^(es|en)/.test(v.locale) || v.provider === 'openai');
+    const ttsError = voices.some((v) => v.available && !v.paid) ? null : 'No hay ninguna voz gratuita disponible (ejecuta npm run setup:voice).';
     return h.json(res, 200, {
       formats: [
         { id: '9:16', name: 'Vertical', detail: '1080 × 1920 · Reels, Shorts, TikTok' },
@@ -78,7 +104,7 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
         { id: 'en', name: 'English' },
       ],
       voices,
-      defaultVoice: { es: tts?.defaultVoice('es') ?? null, en: tts?.defaultVoice('en') ?? null },
+      defaultVoice: { es: await defaultVoiceId('es'), en: await defaultVoiceId('en') },
       ttsError,
       creative: hasAnthropicCredentials() && process.env.DIRECTOR_LLM !== 'offline' ? { provider: 'claude', model: process.env.DIRECTOR_MODEL?.trim() || 'claude-opus-5-5' } : { provider: 'offline', model: null },
       musicTracks: loadMusicLibrary().tracks.filter((t) => !t.testOnly).length,
@@ -87,19 +113,37 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     });
   }
 
-  if (parts[2] === 'voice-preview' && method === 'POST') {
-    const body = PreviewSchema.safeParse(await h.readBody(req));
+  // Catálogo completo del Natural Voice Engine
+  if (parts[2] === 'voices' && method === 'GET') {
+    return h.json(res, 200, { voices: await voiceCatalog(), defaults: { es: await defaultVoiceId('es'), en: await defaultVoiceId('en') }, sample: VOICE_SAMPLE });
+  }
+
+  // Muestra dirigida (10–15 s) con métricas de prosodia; devuelve JSON con la URL del audio
+  if ((parts[2] === 'voice-sample' || parts[2] === 'voice-preview') && method === 'POST') {
+    const body = SampleSchema.safeParse(await h.readBody(req));
     if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
-    const tts = createVoiceProvider();
-    const voices = await tts.listVoices();
-    if (!voices.some((v) => v.id === body.data.voice)) return h.json(res, 400, { error: 'Voz no disponible' });
-    const clip = await tts.synthesize(VOICE_SAMPLE[body.data.language], { voice: body.data.voice, speed: body.data.speed });
-    const key = crypto.createHash('sha1').update(JSON.stringify(body.data)).digest('hex').slice(0, 16);
+    const b = body.data;
+    const entry = (await voiceCatalog()).find((v) => v.id === b.voice);
+    if (!entry) return h.json(res, 400, { error: 'Voz desconocida' });
+    if (!entry.available) return h.json(res, 400, { error: `${entry.name}: ${entry.reason}` });
+    const text = (b.text?.trim() || (b.projectId && projectSampleText(b.projectId)) || VOICE_SAMPLE[b.language]).slice(0, 600);
+    const cost = entry.paid ? estimateCost(b.voice, text) : null;
+    if (entry.paid && !b.allowPaid) return h.json(res, 402, { error: `${entry.name} es de pago: esta muestra cuesta ≈US$${(cost ?? 0).toFixed(4)}. Confirma el coste para generarla.`, cost });
+    const t0 = Date.now();
+    const scenes = [{ id: 's1', narration: text }];
+    const [sc] = await narrateScenes(scenes, { voice: b.voice, speed: b.speed, style: b.style, language: b.language });
+    const key = crypto.createHash('sha1').update(JSON.stringify(b) + text).digest('hex').slice(0, 16);
     const file = path.join(PATHS.cache, 'tts-preview', `${key}.wav`);
-    if (!fs.existsSync(file)) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      writeWav(file, { sampleRate: clip.sampleRate, channels: [clip.samples] });
-    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    writeWav(file, { sampleRate: sc!.sampleRate, channels: [sc!.samples] });
+    const prosody = prosodyReport([{ samples: sc!.samples, words: text.split(/\s+/).length }], sc!.sampleRate);
+    if (parts[2] === 'voice-preview') return h.streamFile(req, res, file, 'audio/wav');
+    return h.json(res, 200, { audio: `/api/director/voice-sample/${key}.wav`, durationSec: sc!.durationSec, segments: sc!.segments, prosody: { withinStd: prosody.withinStd, wordsPerSec: prosody.wordsPerSec, f0Hz: prosody.segments[0]?.f0Hz ?? null }, generatedMs: Date.now() - t0, cost, text });
+  }
+  if (parts[2] === 'voice-sample' && parts[3] && method === 'GET') {
+    if (!/^[a-f0-9]{16}\.wav$/.test(parts[3])) return h.json(res, 404, { error: 'No encontrado' });
+    const file = path.join(PATHS.cache, 'tts-preview', parts[3]);
+    if (!fs.existsSync(file)) return h.json(res, 404, { error: 'No encontrado' });
     return h.streamFile(req, res, file, 'audio/wav');
   }
 
@@ -154,6 +198,24 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
       return h.json(res, 200, { ok: true });
     }
     const busy = state.status === 'processing' || state.status === 'queued';
+
+    // ---------- Regenerar solo la narración (storyboard intacto) ----------
+    if (parts[4] === 'narration' && method === 'POST') {
+      if (busy) return h.json(res, 409, { error: 'Espera a que termine el render' });
+      const body = z.object({ voice: z.string().min(1).max(80), voiceSpeed: z.number().min(0.8).max(1.25), voiceStyle: StyleSchema, allowPaid: z.boolean().default(false), render: z.boolean().default(true) }).safeParse(await h.readBody(req));
+      if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
+      const entry = (await voiceCatalog()).find((v) => v.id === body.data.voice);
+      if (!entry?.available) return h.json(res, 400, { error: entry ? `${entry.name}: ${entry.reason}` : 'Voz desconocida' });
+      if (entry.paid && !body.data.allowPaid) return h.json(res, 402, { error: `${entry.name} es de pago: confirma el coste estimado.` });
+      const request = VideoRequestSchema.parse({ ...readJson<object>(p.request), voice: body.data.voice, voiceSpeed: body.data.voiceSpeed, voiceStyle: body.data.voiceStyle, allowPaid: body.data.allowPaid });
+      writeJson(p.request, request);
+      fs.rmSync(p.voiceSettings, { force: true });
+      if (body.data.render) {
+        updateDirectorState(id, { status: 'queued', progress: 0, detail: 'En cola (nueva narración)', error: null });
+        enqueue(`${DIRECTOR_JOB_PREFIX}${id}`);
+      }
+      return h.json(res, 200, { ok: true, request });
+    }
 
     // ---------- Editor de storyboard ----------
     if (parts[4] === 'storyboard' && method === 'PUT') {

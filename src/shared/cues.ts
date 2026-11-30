@@ -126,6 +126,31 @@ export function sceneCues(scene: Scene, words: TimedWord[], fps: number, totalFr
       return { frames: items.map((_, i) => 14 + i * 7), sfx: null, extra: [] };
     case 'end-card':
       return { frames: items.map(() => Math.round(fps * 1.2)), sfx: null, extra: [] };
+    case 'statement-close':
+      return { frames: items.map(() => Math.round(fps * 1.4)), sfx: null, extra: [{ key: 'brand', frame: Math.round(fps * 1), sfx: null }] };
+    case 'network-title': {
+      // Una palabra por golpe, repartidas en la primera mitad de la escena
+      const words = scene.onScreenText.split(/\s+/).filter(Boolean);
+      const gap = Math.max(5, Math.min(Math.round(fps * 0.42), Math.floor((totalFrames * 0.55) / Math.max(1, words.length))));
+      return { frames: words.map((_, i) => 4 + i * gap), sfx: 'tick', extra: [] };
+    }
+    case 'data-scatter':
+      return { frames: cueFrames(items, words, fps, totalFrames, 6, 0.7), sfx: 'pop', extra: [] };
+    case 'data-converge': {
+      // Caos inicial → viaje al núcleo → conexiones una a una → pulso del sistema
+      const move = Math.round(Math.min(totalFrames * 0.15, fps * 0.6));
+      const lock = move + Math.round(fps * 0.8);
+      const frames = items.map((_, i) => lock + 4 + i * Math.max(3, Math.round(fps * 0.12)));
+      return { frames, sfx: 'click', extra: [{ key: 'move', frame: move, sfx: 'rise' }, { key: 'lock', frame: lock, sfx: 'impact' }] };
+    }
+    case 'query': {
+      // Escribe la pregunta, piensa y muestra la respuesta
+      const q = items[0] ?? '';
+      const typeEnd = 6 + Math.min(Math.round(fps * 0.9), Math.round(q.length * 0.7));
+      const answer = typeEnd + Math.round(fps * 0.25);
+      const rows = Math.max(1, items.length - 1);
+      return { frames: items.map((_, i) => (i === 0 ? 6 : answer + (i - 1) * 4)), sfx: null, extra: [{ key: 'typed', frame: typeEnd, sfx: 'click' }, { key: 'answer', frame: answer, sfx: 'pop' }, { key: 'rows', frame: answer + rows * 4, sfx: null }] };
+    }
     default:
       return { frames: [], sfx: null, extra: [] };
   }

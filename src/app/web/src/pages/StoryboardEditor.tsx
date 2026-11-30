@@ -48,6 +48,10 @@ const HINTS: Partial<Record<DirectorScene['composition'], { items?: string; labe
   flow: { items: 'Herramienta conectada', label: 'Nombre del núcleo' },
   collage: { items: 'Etiqueta' },
   'end-card': { items: 'Contacto (web, usuario)', label: 'Nombre de la marca' },
+  'data-scatter': { items: 'Fuente de información' },
+  'data-converge': { items: 'Fuente de información', label: 'Nombre del núcleo' },
+  query: { items: 'Pregunta (1.º) y filas de respuesta', label: 'Modo: intro, bars, list, heatmap o segments' },
+  'statement-close': { items: 'Sitio web', label: 'Marca (wordmark)' },
   counter: { label: 'Rótulo', value: 'Cifra' },
   progress: { label: 'Rótulo', value: 'Porcentaje' },
 };

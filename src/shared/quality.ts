@@ -114,6 +114,11 @@ export function minSceneSec(s: Scene): number {
     progress: 2.2,
     'end-card': 2.8,
     collage: 2.2,
+    'network-title': 2.4,
+    'data-scatter': 2 + n * 0.45,
+    'data-converge': 3.4,
+    query: 2.6,
+    'statement-close': 3,
   };
   return table[s.composition] ?? 1.8;
 }
@@ -151,7 +156,7 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     // Tiempo de lectura: titular + elementos
     // Los elementos «de ambiente» (notificaciones, citas, etiquetas) se ojean, no se leen enteros
     const count = (t: string) => t.split(/\s+/).filter(Boolean).length;
-    const skim = ['notifications', 'calendar', 'collage', 'funnel'].includes(s.composition) ? 0.5 : 1;
+    const skim = ['notifications', 'calendar', 'collage', 'funnel', 'data-scatter', 'data-converge'].includes(s.composition) ? 0.5 : s.composition === 'query' ? 0.3 : 1;
     const textWords = Math.round(count(s.onScreenText) + skim * s.visual.items.reduce((a, it) => a + count(it.replace(/[|>]/g, ' ')), 0) + (s.composition === 'end-card' ? 0 : count(s.visual.label ?? '')));
     const readSec = 0.6 + textWords / 3.2;
     if (readSec > dur + 0.2) issues.push({ level: 'warn', check: 'legibility', sceneId: id, message: `Escena ${n}: ${textWords} palabras en pantalla para ${dur.toFixed(1)} s; no da tiempo a leerlas (≈${readSec.toFixed(1)} s).` });

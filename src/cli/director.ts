@@ -5,6 +5,7 @@
  *        [--lang es] [--voice Paulina] [--speed 1] [--intensity medium] [--no-music] [--no-sfx]
  *        [--no-subtitles] [--offline] [--style brutalist-signal] [--music-mode auto|library|synth]
  *        [--sfx-volume -18] [--no-sfx-cues] [--verbatim] [--prompt-file guion.md]
+ *        [--expressiveness 0.6] [--voice-intensity 0.5] [--pauses tight|natural|relaxed] [--allow-paid]
  *   npm run director -- --resume <id>     (re-renderiza desde storyboard.json, sin llamar a la IA)
  */
 import fs from 'node:fs';
@@ -33,6 +34,10 @@ const { values, positionals } = parseArgs({
     'no-sfx-cues': { type: 'boolean', default: false },
     verbatim: { type: 'boolean', default: false },
     'prompt-file': { type: 'string' },
+    expressiveness: { type: 'string', default: '0.6' },
+    'voice-intensity': { type: 'string', default: '0.5' },
+    pauses: { type: 'string', default: 'natural' },
+    'allow-paid': { type: 'boolean', default: false },
     resume: { type: 'string' },
   },
 });
@@ -61,6 +66,8 @@ const id = values.resume
       sfxCues: !values['no-sfx-cues'],
       subtitles: !values['no-subtitles'],
       verbatim: values.verbatim,
+      voiceStyle: { expressiveness: Number(values.expressiveness), intensity: Number(values['voice-intensity']), pauses: values.pauses as 'natural' },
+      allowPaid: values['allow-paid'],
     }).id;
 
 // Un solo proceso pesado a la vez: si la app ya procesa la cola, se encola allí.

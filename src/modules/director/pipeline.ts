@@ -21,7 +21,8 @@ import { addAt, SFX_TRIM, sfxLead, synthSfx } from './sfx';
 import { sceneCues } from '../../shared/cues';
 import { syncWords } from './subtitles';
 import { buildTimeline, type BuiltTimeline, type SceneAudio } from './timeline';
-import { createVoiceProvider, type VoiceProvider } from './voice';
+import { type VoiceProvider } from './voice';
+import { defaultVoiceId, estimateCost, narrateScenes, providerFor } from './narration/engine';
 
 /**
  * AI Video Director — orquestación:
@@ -165,42 +166,18 @@ export async function prepareTimeline(o: {
 }): Promise<{ built: BuiltTimeline; track: Float32Array; assets: SceneAsset[]; speed: number }> {
   const { id, request, storyboard, progress, info, warn, log } = o;
   const p = directorPaths(id);
-  // Voz por escena, con ajuste de velocidad para acercarse a la duración pedida
-  const voice = o.voice ?? createVoiceProvider();
-  const voiceName = request.voice ?? voice.defaultVoice(request.language);
-  const synthAll = async (speed: number) => {
-    const clips = [];
-    for (const [i, s] of storyboard.scenes.entries()) {
-      progress(0.22 + (0.18 * i) / storyboard.scenes.length, `Voz: escena ${i + 1}/${storyboard.scenes.length}`);
-      clips.push({ scene: s, clip: await voice.synthesize(s.narration, { voice: voiceName, speed }) });
-    }
-    return clips;
-  };
-  const savedSpeed = fs.existsSync(p.voiceSettings) ? readJson<{ speed: number }>(p.voiceSettings).speed : null;
-  let speed = savedSpeed ?? request.voiceSpeed;
-  let clips = await synthAll(speed);
-  const overhead = LEAD_IN + TAIL + SCENE_GAP * (storyboard.scenes.length - 1) + 0.12 * (storyboard.scenes.length - 1);
-  const estimate = (c: typeof clips) => c.reduce((a, x) => a + x.clip.durationSec, 0) + overhead;
-  const est = estimate(clips);
-  const ratio = est / request.durationSec;
-  if (savedSpeed === null && (ratio > 1.08 || ratio < 0.85)) {
-    const target = Math.max(0.9, Math.min(1.25, speed * ((est - overhead) / (request.durationSec - overhead))));
-    if (Math.abs(target - speed) > 0.02) {
-      info(`Duración estimada ${est.toFixed(1)}s para ${request.durationSec}s pedidos: velocidad de voz ${speed.toFixed(2)} → ${target.toFixed(2)}`);
-      speed = target;
-      clips = await synthAll(speed);
-    }
-  }
-
-  writeJson(p.voiceSettings, { speed });
+  // Voz: Natural Voice Engine (análisis del guion → síntesis por frase → postproducción).
+  // Un VoiceProvider explícito (pruebas) usa la síntesis directa por escena.
+  const audio: SceneAudio[] = o.voice ? await legacyVoice(o.voice, request, storyboard, progress) : await naturalVoice(id, request, storyboard, progress, info, warn);
+  const speed = audio.length ? request.voiceSpeed : 1;
 
   // Tiempos por palabra
-  const audio: SceneAudio[] = [];
-  for (const [i, { scene, clip }] of clips.entries()) {
-    progress(0.4 + (0.12 * i) / clips.length, `Sincronizando subtítulos: escena ${i + 1}/${clips.length}`);
-    const w = await syncWords({ samples: clip.samples, sampleRate: clip.sampleRate, narration: scene.narration, language: request.language });
+  for (const [i, a] of audio.entries()) {
+    const scene = storyboard.scenes[i]!;
+    progress(0.4 + (0.12 * i) / audio.length, `Sincronizando subtítulos: escena ${i + 1}/${audio.length}`);
+    const w = await syncWords({ samples: a.samples, sampleRate: 48000, narration: scene.narration, language: request.language });
     if (w.method !== 'whisper') log.info(`${scene.id}: tiempos por palabra proporcionales (whisper no alineó)`);
-    audio.push({ sceneId: scene.id, samples: clip.samples, durationSec: clip.durationSec, words: w.words });
+    a.words = w.words;
   }
 
   // Recursos visuales
@@ -241,6 +218,75 @@ export async function prepareTimeline(o: {
   }
 
   return { built, track, assets, speed };
+}
+
+/** Síntesis directa por escena con un VoiceProvider (compatibilidad y pruebas). */
+async function legacyVoice(voice: VoiceProvider, request: VideoRequest, storyboard: Storyboard, progress: (f: number, d: string) => void): Promise<SceneAudio[]> {
+  const voiceName = request.voice ?? voice.defaultVoice(request.language);
+  const out: SceneAudio[] = [];
+  for (const [i, s] of storyboard.scenes.entries()) {
+    progress(0.22 + (0.18 * i) / storyboard.scenes.length, `Voz: escena ${i + 1}/${storyboard.scenes.length}`);
+    const clip = await voice.synthesize(s.narration, { voice: voiceName, speed: request.voiceSpeed });
+    out.push({ sceneId: s.id, samples: clip.samples, durationSec: clip.durationSec, words: [] });
+  }
+  return out;
+}
+
+/**
+ * Natural Voice Engine + ajuste de duración sin deformar la voz: si sobra tiempo se alargan los planos
+ * (más respiro visual), no se ralentiza la locución; si falta, se acelera como mucho un 8 %.
+ */
+async function naturalVoice(id: string, request: VideoRequest, storyboard: Storyboard, progress: (f: number, d: string) => void, info: (m: string) => void, warn: (m: string) => void): Promise<SceneAudio[]> {
+  const p = directorPaths(id);
+  const voice = request.voice ?? (await defaultVoiceId(request.language));
+  const provider = providerFor(voice);
+  const entry = (await provider.catalog()).find((v) => v.id === voice);
+  if (entry && !entry.available) throw new Error(`La voz ${entry.name} no está disponible: ${entry.reason}`);
+  const fullText = storyboard.scenes.map((s) => s.narration).join(' ');
+  if (entry?.paid) {
+    const cost = estimateCost(voice, fullText);
+    if (!request.allowPaid) throw new Error(`La voz ${entry.name} es de pago (≈US$${(cost ?? 0).toFixed(3)} para este guion). Autorízala explícitamente (casilla de coste en la interfaz o --allow-paid) o elige una voz gratuita.`);
+    info(`Voz de pago autorizada: ${entry.name} · coste estimado ≈US$${(cost ?? 0).toFixed(3)}`);
+  }
+  const scenes = storyboard.scenes.map((s) => ({ id: s.id, narration: s.narration, onScreenText: s.onScreenText, emphasis: s.visual.emphasis }));
+  const narrate = (speed: number) =>
+    narrateScenes(scenes, { voice, speed, style: request.voiceStyle, language: request.language, onProgress: (f, d) => progress(0.22 + 0.18 * f, d) });
+  let speed = request.voiceSpeed;
+  let narr = await narrate(speed);
+  // Duración real de cada escena: la mayor entre su duración mínima (storyboard) y voz + pausa
+  const minDur = new Map(storyboard.scenes.map((s) => [s.id, s.minDurationSec ?? 0]));
+  const voiced = (x: (typeof narr)[number], i: number, n: typeof narr) => (i === 0 ? LEAD_IN : 0.12) + x.durationSec + (i < n.length - 1 ? x.gapAfterSec : TAIL);
+  const total = (n: typeof narr) => n.reduce((a, x, i) => a + Math.max(minDur.get(x.sceneId) ?? 0, voiced(x, i, n)), 0);
+  let est = total(narr);
+  if (est > request.durationSec * 1.1 && provider.capabilities.perSegmentRate) {
+    const target = Math.min(speed * 1.08, speed * (est / (request.durationSec * 1.05)));
+    if (target - speed > 0.015) {
+      info(`Narración de ${est.toFixed(1)}s para ${request.durationSec}s pedidos: ritmo ${speed.toFixed(2)} → ${target.toFixed(2)} (máx. +8 %)`);
+      speed = target;
+      narr = await narrate(speed);
+      est = total(narr);
+    }
+  }
+  // Tiempo sobrante → respiro visual al final de las escenas que la voz llena (máx. 1,5 s por escena),
+  // con prioridad a ganchos, frases clave y remate. Las escenas con duración mínima ya tienen su respiro.
+  const holds = new Map<string, number>();
+  const spare = request.durationSec - est;
+  if (spare > 0.5) {
+    const open = narr.filter((x, i) => voiced(x, i, narr) >= (minDur.get(x.sceneId) ?? 0));
+    const weight = (n: (typeof narr)[number]) => (n.segments.some((s) => s.role === 'key' || s.role === 'payoff' || s.role === 'hook') ? 2 : 1);
+    const totalW = open.reduce((a, n) => a + weight(n), 0);
+    for (const n of open) holds.set(n.sceneId, Math.round(Math.min(1.5, (spare * weight(n)) / totalW) * 100) / 100);
+  }
+  writeJson(p.voiceSettings, { voice, speed, engine: provider.name, style: request.voiceStyle, segments: narr.flatMap((n) => n.segments) });
+  info(`Voz: ${entry?.name ?? voice} · ${narr.reduce((a, n) => a + n.segments.length, 0)} frases dirigidas · ${est.toFixed(1)}s de narración`);
+  return narr.map((n, i) => ({
+    sceneId: n.sceneId,
+    samples: n.samples,
+    durationSec: n.durationSec,
+    words: [],
+    gapAfter: i < narr.length - 1 ? Math.max(0.12, n.gapAfterSec - 0.12) : undefined,
+    holdAfter: holds.get(n.sceneId) ?? 0,
+  }));
 }
 
 /** Versión para la vista previa: carga petición y storyboard guardados y devuelve la línea de tiempo. */

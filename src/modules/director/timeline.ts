@@ -13,6 +13,10 @@ export interface SceneAudio {
   durationSec: number;
   /** Palabras relativas al inicio del clip. */
   words: TimedWord[];
+  /** Pausa por sentido tras la escena (s); si falta, SCENE_GAP. */
+  gapAfter?: number;
+  /** Tiempo visual extra tras la voz (s) para ajustar la duración sin ralentizar la voz. */
+  holdAfter?: number;
 }
 
 export interface BuiltTimeline {
@@ -48,7 +52,7 @@ export function buildTimeline(params: {
     const start = t;
     const voiceAt = start + (i === 0 ? LEAD_IN : VOICE_DELAY);
     const isLast = i === scenes.length - 1;
-    const end = Math.max(start + MIN_SCENE, start + (s.minDurationSec ?? 0), voiceAt + a.durationSec + (isLast ? TAIL : SCENE_GAP));
+    const end = Math.max(start + MIN_SCENE, start + (s.minDurationSec ?? 0), voiceAt + a.durationSec + (isLast ? TAIL : (a.gapAfter ?? SCENE_GAP)) + (a.holdAfter ?? 0));
     voiceStarts.push(voiceAt);
     for (const w of a.words) words.push({ text: w.text, start: round3(voiceAt + w.start), end: round3(voiceAt + w.end) });
     bounds.push([start, end]);

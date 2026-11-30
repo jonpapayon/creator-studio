@@ -38,7 +38,7 @@ export function Director() {
 
   const set = <K extends keyof VideoRequest>(k: K, v: VideoRequest[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
 
-  const voices = useMemo(() => (opts && form ? opts.voices.filter((v) => v.locale.startsWith(form.language)) : []), [opts, form?.language]);
+  const voices = useMemo(() => (opts && form ? opts.voices.filter((v) => (v.locale.startsWith(form.language) || v.provider === 'openai') && v.available) : []), [opts, form?.language]);
 
   if (error && !opts) return <div className="error">{error}</div>;
   if (!opts || !form) return <p className="muted">Cargando…</p>;
@@ -55,7 +55,7 @@ export function Director() {
     if (!form.voice) return;
     setPreviewing(true);
     try {
-      const url = await director.previewVoice(form.voice, form.voiceSpeed, form.language);
+      const url = await director.previewVoice(form.voice, form.voiceSpeed, form.language, form.voiceStyle, form.allowPaid);
       audio.current?.pause();
       audio.current = new Audio(url);
       await audio.current.play();
@@ -176,7 +176,7 @@ export function Director() {
               <select value={form.voice ?? ''} onChange={(e) => set('voice', e.target.value || null)} aria-label="Voz">
                 {voices.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.name} · {v.locale.replace('_', '-')}
+                    {v.name}{v.paid ? ' · DE PAGO' : ''}{v.quality === 'basic' ? ' · básica' : ''}
                   </option>
                 ))}
               </select>
@@ -190,7 +190,31 @@ export function Director() {
               <input type="range" min={0.8} max={1.25} step={0.05} value={form.voiceSpeed} onChange={(e) => set('voiceSpeed', Number(e.target.value))} />
               <b>×{form.voiceSpeed.toFixed(2)}</b>
             </div>
-            <div className="muted">Si la narración no encaja en la duración elegida, la velocidad se ajusta automáticamente dentro de ×0,90–1,25.</div>
+            <div className="slider">
+              <span className="muted">Expresividad</span>
+              <input type="range" min={0} max={1} step={0.05} value={form.voiceStyle.expressiveness} onChange={(e) => set('voiceStyle', { ...form.voiceStyle, expressiveness: Number(e.target.value) })} />
+              <b>{Math.round(form.voiceStyle.expressiveness * 100)} %</b>
+            </div>
+            <div className="slider">
+              <span className="muted">Intensidad</span>
+              <input type="range" min={0} max={1} step={0.05} value={form.voiceStyle.intensity} onChange={(e) => set('voiceStyle', { ...form.voiceStyle, intensity: Number(e.target.value) })} />
+              <b>{Math.round(form.voiceStyle.intensity * 100)} %</b>
+            </div>
+            <div className="slider">
+              <span className="muted">Pausas</span>
+              <select className="compact" value={form.voiceStyle.pauses} onChange={(e) => set('voiceStyle', { ...form.voiceStyle, pauses: e.target.value as VideoRequest['voiceStyle']['pauses'] })}>
+                <option value="tight">Ágiles</option>
+                <option value="natural">Naturales</option>
+                <option value="relaxed">Amplias</option>
+              </select>
+            </div>
+            {opts.voices.find((v) => v.id === form.voice)?.paid && (
+              <label className="toggle">
+                <input type="checkbox" checked={form.allowPaid} onChange={(e) => set('allowPaid', e.target.checked)} />
+                <span><b>Acepto el coste de esta voz de pago</b> <span className="muted">{opts.voices.find((v) => v.id === form.voice)?.cost}</span></span>
+              </label>
+            )}
+            <div className="muted">La narración no se ralentiza para llenar la duración: si sobra tiempo, los planos respiran más. <a href="#/voces">Comparar voces en Voice Studio →</a></div>
           </div>
 
           <div className="field">

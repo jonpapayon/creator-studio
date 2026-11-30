@@ -20,6 +20,11 @@ import { ProcessDiagram } from './components/ProcessDiagram';
 import { ProgressMeter } from './components/ProgressMeter';
 import { SplitScreen } from './components/SplitScreen';
 import { Timeline } from './components/Timeline';
+import { NetworkTitle } from './components/NetworkTitle';
+import { DataScatter } from './components/DataScatter';
+import { DataConverge } from './components/DataConverge';
+import { Query } from './components/Query';
+import { StatementClose } from './components/StatementClose';
 import { easeInOut, lerp, makeLayout, progress, SceneContext, type Layout, type SceneEnv } from './kit';
 
 export interface DirectorMainProps {
@@ -79,6 +84,16 @@ const SceneContent: React.FC<{ ts: TimedScene; lang: 'es' | 'en' }> = ({ ts, lan
       return <Collage scene={s} image={ts.image} />;
     case 'end-card':
       return <EndCard scene={s} />;
+    case 'network-title':
+      return <NetworkTitle scene={s} />;
+    case 'data-scatter':
+      return <DataScatter scene={s} />;
+    case 'data-converge':
+      return <DataConverge scene={s} />;
+    case 'query':
+      return <Query scene={s} lang={lang} />;
+    case 'statement-close':
+      return <StatementClose scene={s} />;
   }
 };
 

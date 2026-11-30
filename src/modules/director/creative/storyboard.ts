@@ -59,6 +59,11 @@ export const CATALOG = `Component library (choose one per scene, parametrise it;
 - funnel: 3–4 stage funnel (items ≤24 chars) with customers falling through and leaking out at each stage; series optional (then source required). For drop-off, lost leads, conversion.
 - photo-focus: photo card with parallax plus headline (assetQuery in English). Use at most twice per video.
 - collage: editorial collage of geometric blocks, an optional photo (assetQuery) and 0–4 sticker tags (items ≤22 chars). For mood, context, a list of keywords.
+- network-title: hook headline where each word slams in on a beat over a data network that forms behind it. For scroll-stopping openings.
+- data-scatter: business information scattered and disconnected (items = 3–6 sources ≤22 chars, e.g. "Conversaciones", "Ventas", "Citas", "Clientes", "Hojas de Excel", "Cancelaciones"); cards appear when named and float unconnected.
+- data-converge: the same sources fly into an ordered system around a core (label = core name, e.g. "Memoria operativa") and connect one by one. Use right after data-scatter with the same items.
+- query: fictional business-intelligence interface; items[0] = the question typed in the field, items[1..] = answer rows; label = mode: intro (field + suggestion chips), bars (ranking), list (inactive clients), heatmap (weekly pattern), segments (client types). All figures are illustrative and labelled as such.
+- statement-close: closing where the final phrase fills the screen; label = brand wordmark (required), items = optional website.
 - end-card: closing brand card; label = brand name (required), onScreenText = tagline, items = optional single contact line (URL/handle). Only for the last scene and only if a brand is given.
 Scene "inverted": true renders the scene on the dark palette (good for the turn to the solution and for the end card); keep most scenes light.
 Camera: push-in (default, slow), drift (lateral float for calm scenes), none (only for dense diagrams and interfaces).

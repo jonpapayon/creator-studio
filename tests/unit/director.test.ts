@@ -506,3 +506,80 @@ describe('Voz neuronal (Piper)', () => {
     expect(calls).toEqual(['piper:piper:es_MX-claude-high', 'macos-say:Paulina']);
   });
 });
+
+describe('Natural Voice Engine', () => {
+  it('analiza el guion: gancho, pregunta, cambio de contexto, frase clave y remate, con pausas por sentido', async () => {
+    const { analyzeNarration } = await import('../../src/shared/narration');
+    const segs = analyzeNarration({
+      scenes: [
+        { id: 's1', narration: 'Hay negocios que pierden clientes todos los días… y ni siquiera se dan cuenta.', onScreenText: 'ESTÁS PERDIENDO CLIENTES' },
+        { id: 's2', narration: '¿Por qué pasa esto? Pero el problema no siempre es conseguir más clientes.' },
+        { id: 's3', narration: 'Un cliente pregunta por tus servicios, nadie responde a tiempo, se olvida de agendar o termina contratando a la competencia.' },
+        { id: 's4', narration: 'La oportunidad está en no perder los que ya tienes.' },
+      ],
+    });
+    expect(segs.map((s) => s.role)).toEqual(['hook', 'question', 'transition', 'list', 'payoff']);
+    expect(segs[0]!.innerPauses.length).toBe(1); // los puntos suspensivos llevan pausa interna
+    expect(segs[1]!.pauseAfterMs).toBeGreaterThan(segs[3]!.pauseAfterMs - 200);
+    expect(segs[4]!.pauseAfterMs).toBe(0);
+    expect(segs[0]!.emphasis.length).toBeGreaterThan(0);
+    expect(segs.every((s) => s.instruction.length > 20)).toBe(true);
+  });
+  it('el estilo escala pausas y ritmo', async () => {
+    const { analyzeNarration } = await import('../../src/shared/narration');
+    const sc = [{ id: 's1', narration: 'Primera frase con gancho. Segunda frase clara. Y un remate final.' }];
+    const tight = analyzeNarration({ scenes: sc, style: { expressiveness: 0, intensity: 0.5, pauses: 'tight' } });
+    const relaxed = analyzeNarration({ scenes: sc, style: { expressiveness: 1, intensity: 0.5, pauses: 'relaxed' } });
+    expect(relaxed[0]!.pauseAfterMs).toBeGreaterThan(tight[0]!.pauseAfterMs);
+    expect(Math.abs(relaxed[2]!.rate - 1)).toBeGreaterThan(Math.abs(tight[2]!.rate - 1));
+  });
+  it('SSML de Azure: pausas, ritmo por frase y énfasis con prosodia, texto escapado', async () => {
+    const { AzureProvider } = await import('../../src/modules/director/narration/providers');
+    const { analyzeNarration } = await import('../../src/shared/narration');
+    const segs = analyzeNarration({ scenes: [{ id: 's1', narration: 'Hay negocios & clientes… que nunca vuelven. Y eso duele.' }] });
+    const x = AzureProvider.ssml(segs, 'azure:es-MX-JorgeNeural', 1, 0.8);
+    expect(x).toContain('<voice name="es-MX-JorgeNeural">');
+    expect(x).toContain('&amp;');
+    expect(x).toMatch(/<break time="\d+ms"\/>/);
+    expect(x).toMatch(/<prosody pitch="\+\d+%"/);
+  });
+  it('postproducción: nivela, sin saturar y recorta silencios internos largos', async () => {
+    const { processVoiceSegment, capSilences, speechRmsDb } = await import('../../src/modules/audio/voice-chain');
+    const fs = 48000;
+    const tone = (sec: number, amp: number) => Float32Array.from({ length: fs * sec }, (_, i) => Math.sin((2 * Math.PI * 180 * i) / fs) * amp * (0.6 + 0.4 * Math.sin(i / 900)));
+    const gap = new Float32Array(fs * 2);
+    const x = new Float32Array([...tone(1, 0.05), ...gap, ...tone(1, 0.6)]);
+    const capped = capSilences(x, fs, 400);
+    expect(capped.length / fs).toBeLessThan(2.6);
+    const y = processVoiceSegment(x, fs);
+    expect(Math.max(...Array.from(y, Math.abs))).toBeLessThan(1);
+    expect(Math.abs(speechRmsDb(y, fs) + 20)).toBeLessThan(1.5);
+  });
+  it('métricas de prosodia: una voz plana puntúa menos que una con entonación', async () => {
+    const { prosodyReport } = await import('../../src/modules/director/narration/metrics');
+    const fs = 16000;
+    const voice = (f0: (t: number) => number) => {
+      let ph = 0;
+      return Float32Array.from({ length: fs * 2 }, (_, i) => ((ph += (2 * Math.PI * f0(i / fs)) / fs), Math.sin(ph) * 0.3 + Math.sin(2 * ph) * 0.15));
+    };
+    const flat = prosodyReport([{ samples: voice(() => 120), words: 5 }, { samples: voice(() => 120), words: 5 }], fs);
+    const lively = prosodyReport([{ samples: voice((t) => 120 * 2 ** ((4 * Math.sin(t * 3)) / 12)), words: 5 }, { samples: voice((t) => 140 * 2 ** ((-3 * t) / 12)), words: 5 }], fs);
+    expect(flat.withinStd).toBeLessThan(0.5);
+    expect(lively.withinStd).toBeGreaterThan(1.5);
+    expect(lively.liveliness).toBeGreaterThan(flat.liveliness);
+  });
+  it('la línea de tiempo usa la pausa por sentido y el respiro visual en lugar de ralentizar la voz', () => {
+    const sb = StoryboardSchema.parse({
+      version: 1,
+      title: 'T',
+      brief: { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab' },
+      hook: 'abc',
+      style: 'explainer-motion',
+      scenes: [scene({ id: 's1' }), scene({ id: 's2', composition: 'checklist', visual: { items: ['a', 'b'] } }), scene({ id: 's3' })],
+    });
+    const mk = (gap?: number, hold?: number) => sb.scenes.map((s) => ({ sceneId: s.id, samples: new Float32Array(10), durationSec: 2, words: [], gapAfter: gap, holdAfter: hold }));
+    const base = buildTimeline({ request: req, storyboard: sb, audio: mk(), images: new Map() }).durationSec;
+    const longer = buildTimeline({ request: req, storyboard: sb, audio: mk(0.8, 1), images: new Map() }).durationSec;
+    expect(longer).toBeGreaterThan(base + 2.5);
+  });
+});
