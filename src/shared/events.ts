@@ -20,7 +20,19 @@ export type PipelineEvent =
   | { type: 'stage-error'; projectId: string; stage: StageName; error: string }
   | { type: 'project-done'; projectId: string; file: string }
   | { type: 'project-failed'; projectId: string; error: string }
-  | { type: 'queue'; queued: number; running: string | null };
+  | { type: 'queue'; queued: number; running: string | null }
+  | DirectorEvent;
+
+/** Eventos del AI Video Director (un único tipo; `kind` distingue progreso, avisos y fin). */
+export interface DirectorEvent {
+  type: 'director';
+  projectId: string;
+  kind: 'progress' | 'log' | 'done' | 'failed';
+  progress?: number;
+  detail?: string;
+  message?: string;
+  level?: 'info' | 'warn';
+}
 
 class Bus extends EventEmitter {
   emitEvent(e: PipelineEvent) {

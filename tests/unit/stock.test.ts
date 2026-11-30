@@ -161,3 +161,11 @@ describe('Pixabay: mapeo, calidad y caché', () => {
     expect(plan.limitations[0]).toMatch(/PIXABAY_API_KEY/);
   });
 });
+
+describe('exclusiones semánticas', () => {
+  it('"manzanas" no acepta flores de manzano', () => {
+    const c = lookupConcept('manzanas')!;
+    const a = mapPixabayVideo({ id: 50, pageURL: 'https://pixabay.com/videos/id-50/', tags: 'apple blossom, bloom, apple tree, spring', duration: 15, videos: { large: { url: 'u', width: 3840, height: 2160, size: 4e7, thumbnail: '' } }, user: 'x', user_id: 1 });
+    expect(evaluateAsset(a, c, { minDuration: 2, blocklist: [], usedBefore: 0, output: { width: 1080, height: 1920 } }).accepted).toBe(false);
+  });
+});

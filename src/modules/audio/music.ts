@@ -10,7 +10,7 @@ import { readWav } from './wav';
 /**
  * Biblioteca local de música. SOLO pistas aportadas por el usuario con licencia
  * compatible y documentada. No se descarga música de plataformas de streaming
- * ni se generan pistas artificiales.
+ * (el AI Video Director, si no hay pistas, sintetiza su propia banda sonora: director/music-synth.ts).
  *
  * library/music/library.json:
  * [{ "id": "calm-01", "file": "calm-01.mp3", "title": "...", "artist": "...",

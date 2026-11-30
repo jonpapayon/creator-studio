@@ -70,10 +70,136 @@ export interface Health {
   defaultProfile: string;
 }
 
+/* ---------------------------- AI Video Director ---------------------------- */
+
+export type VideoFormat = '9:16' | '1:1' | '16:9';
+export type Intensity = 'low' | 'medium' | 'high';
+export type Composition = import('../../../shared/storyboard').CompositionType;
+export type QualityReport = import('../../../shared/quality').QualityReport;
+
+export interface VideoRequest {
+  prompt: string;
+  format: VideoFormat;
+  durationSec: 15 | 30 | 45 | 60;
+  style: string;
+  language: 'es' | 'en';
+  voice: string | null;
+  voiceSpeed: number;
+  intensity: Intensity;
+  music: boolean;
+  musicMode: 'auto' | 'library' | 'synth';
+  sfx: boolean;
+  sfxVolumeDb: number;
+  sfxCues: boolean;
+  musicUnderVoiceDb: number;
+  subtitles: boolean;
+  verbatim: boolean;
+}
+
+export interface DirectorOptions {
+  formats: Array<{ id: VideoFormat; name: string; detail: string }>;
+  durations: Array<15 | 30 | 45 | 60>;
+  styles: Array<{ id: string; name: string; description: string; available: boolean; palette: Record<string, string> | null; look?: StyleLook }>;
+  intensities: Array<{ id: Intensity; name: string; detail: string }>;
+  languages: Array<{ id: 'es' | 'en'; name: string }>;
+  voices: Array<{ id: string; name: string; locale: string }>;
+  defaultVoice: { es: string | null; en: string | null };
+  ttsError: string | null;
+  creative: { provider: 'claude' | 'offline'; model: string | null };
+  musicTracks: number;
+  stock: boolean;
+  defaults: VideoRequest;
+}
+
+export interface DirectorState {
+  id: string;
+  title: string;
+  status: 'queued' | 'processing' | 'done' | 'failed';
+  progress: number;
+  detail: string;
+  error: string | null;
+  warnings: string[];
+  createdAt: string;
+  updatedAt: string;
+  result: { file: string; srt: string; durationSec: number; sizeBytes: number; width: number; height: number; finishedAt: string } | null;
+  lastRender?: { total: number; rendered: number };
+  edited?: boolean;
+}
+
+export interface DirectorScene {
+  id: string;
+  durationSec: number;
+  minDurationSec: number | null;
+  narration: string;
+  onScreenText: string;
+  composition: Composition;
+  inverted: boolean;
+  visual: { emphasis: string | null; items: string[]; series: number[]; value: number | null; prefix: string | null; suffix: string | null; label: string | null; source: string | null; assetQuery: string | null };
+  camera: string;
+  transition: string;
+  sfx: string;
+}
+
+export interface DirectorDetail {
+  state: DirectorState;
+  request: VideoRequest;
+  brief: { objective: string; audience: string; keyMessage: string; tone: string; hook: string; title: string } | null;
+  storyboard: DirectorStoryboard | null;
+  quality: QualityReport | null;
+  report: { music?: { source: 'library' | 'synth' | 'none'; title: string | null } } | null;
+}
+
+export interface DirectorStoryboard {
+  version: 1;
+  title: string;
+  brief: { objective: string; audience: string; keyMessage: string; tone: string };
+  hook: string;
+  style: string;
+  scenes: DirectorScene[];
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public issues: Array<{ path: Array<string | number>; message: string }> = []) {
+    super(message);
+  }
+}
+
+export interface PreviewData {
+  timeline: import('../../../shared/storyboard').DirectorTimeline;
+  audio: string;
+  baseUrl: string;
+  warnings: string[];
+}
+
+const jsonPost = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+export const director = {
+  options: () => req<DirectorOptions>('/api/director/options'),
+  projects: () => req<DirectorState[]>('/api/director/projects'),
+  project: (id: string) => req<DirectorDetail>(`/api/director/projects/${id}`),
+  create: (body: VideoRequest) => req<{ id: string }>('/api/director/projects', jsonPost(body)),
+  run: (id: string) => req(`/api/director/projects/${id}/run`, { method: 'POST' }),
+  saveStoryboard: (id: string, storyboard: DirectorStoryboard) =>
+    req<{ storyboard: DirectorStoryboard }>(`/api/director/projects/${id}/storyboard`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storyboard }) }),
+  regenerate: (id: string, sceneId: string, mode: 'all' | 'visual', instruction: string) =>
+    req<{ storyboard: DirectorStoryboard }>(`/api/director/projects/${id}/scenes/${sceneId}/regenerate`, jsonPost({ mode, instruction })),
+  preview: (id: string) => req<PreviewData>(`/api/director/projects/${id}/preview`, { method: 'POST' }),
+  openFolder: (id: string) => req(`/api/director/projects/${id}/open-folder`, { method: 'POST' }),
+  /** Devuelve una URL de objeto con el WAV de muestra de la voz. */
+  async previewVoice(voice: string, speed: number, language: 'es' | 'en'): Promise<string> {
+    const r = await fetch('/api/director/voice-preview', jsonPost({ voice, speed, language }));
+    if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'No se pudo generar la muestra');
+    return URL.createObjectURL(await r.blob());
+  },
+};
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((data as { error?: string }).error ?? `Error ${r.status}`);
+  if (!r.ok) {
+    const d = data as { error?: string; issues?: ApiError['issues'] };
+    throw new ApiError(d.error ?? `Error ${r.status}`, d.issues ?? []);
+  }
   return data as T;
 }
 
@@ -106,7 +232,8 @@ export type ServerEvent =
   | { type: 'stage-error'; projectId: string; stage: StageName; error: string }
   | { type: 'project-done'; projectId: string; file: string }
   | { type: 'project-failed'; projectId: string; error: string }
-  | { type: 'queue'; queued: number; running: string | null };
+  | { type: 'queue'; queued: number; running: string | null }
+  | { type: 'director'; projectId: string; kind: 'progress' | 'log' | 'done' | 'failed'; progress?: number; detail?: string; message?: string; level?: 'info' | 'warn' };
 
 export function subscribe(fn: (e: ServerEvent) => void): () => void {
   const es = new EventSource('/api/events');
@@ -116,3 +243,14 @@ export function subscribe(fn: (e: ServerEvent) => void): () => void {
 
 export const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 export const fmtSize = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
+
+export interface StyleLook {
+  display: string;
+  displayWeight: number;
+  transform: 'none' | 'uppercase';
+  tracking: number;
+  emphasis: 'marker' | 'block' | 'glow' | 'italic';
+  captions: 'pill' | 'block' | 'terminal' | 'lower';
+  label: string;
+  radius: number;
+}

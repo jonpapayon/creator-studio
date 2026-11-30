@@ -47,12 +47,13 @@ export interface StockPlan {
   limitations: string[];
 }
 
-function usageCount(provider: string, id: string): number {
-  const r = getDb().prepare('SELECT COUNT(*) AS n FROM stock_usage WHERE provider = ? AND asset_id = ?').get(provider, id) as { n: number };
+/** Usos del recurso en OTROS proyectos (reprocesar el mismo proyecto no lo penaliza). */
+function usageCount(provider: string, id: string, projectId: string | undefined): number {
+  const r = getDb().prepare('SELECT COUNT(*) AS n FROM stock_usage WHERE provider = ? AND asset_id = ? AND project_id != ?').get(provider, id, projectId ?? '') as { n: number };
   return r.n;
 }
 
-async function download(url: string, dest: string): Promise<void> {
+export async function download(url: string, dest: string): Promise<void> {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
   const res = await fetch(url, { signal: AbortSignal.timeout(180_000) });
@@ -122,6 +123,7 @@ export async function planStock(params: {
   ctx: StageContext;
   /** Carpeta de caché (por defecto cache/stock). */
   cacheDir?: string;
+  projectId?: string;
 }): Promise<StockPlan> {
   const { provider, ctx } = params;
   const limitations: string[] = [];
@@ -168,7 +170,7 @@ export async function planStock(params: {
       const ev = evaluateAsset(a, cand.concept, {
         minDuration: params.minDuration,
         blocklist: params.blocklist,
-        usedBefore: usageCount(a.provider, a.id),
+        usedBefore: usageCount(a.provider, a.id, params.projectId),
         output: params.output,
       });
       if (!ev.accepted || !ev.file) {

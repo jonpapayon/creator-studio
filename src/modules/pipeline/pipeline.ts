@@ -154,6 +154,7 @@ const stockStage: StageFn = async ({ project, p, ctx, deps }) => {
     output: { width: project.settings.output.width, height: project.settings.output.height },
     preferVideo: project.settings.broll.preferVideo,
     ctx,
+    projectId: project.id,
   });
   writeJson(p.stockPlan, plan);
   updateProject(project.id, (pr) => {

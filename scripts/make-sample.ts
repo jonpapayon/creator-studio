@@ -70,7 +70,7 @@ async function stockPresenter(dest: string, seconds: number): Promise<boolean> {
   const assets = await provider.searchVideos('woman talking to camera', { orientation: 'portrait', perPage: 30 }).catch(() => []);
   const ok = (w: number, h: number) => (h > w ? w >= 1080 : h >= 1080);
   const ranked = assets
-    .filter((a) => /talk|speak|vlog|interview|camera/i.test(a.description) && (a.duration ?? 0) >= Math.min(15, seconds))
+    .filter((a) => /\b(talking|speaking|speaks|vlog|vlogger|interview|presenter)\b/i.test(a.description) && /\b(woman|man|girl|person|people)\b/i.test(a.description) && (a.duration ?? 0) >= Math.min(15, seconds))
     .flatMap((a) => a.files.filter((f) => ok(f.width, f.height) && (f.size ?? 0) < 80e6).map((f) => ({ a, f })))
     .sort((x, y) => Number(y.f.height > y.f.width) - Number(x.f.height > x.f.width) || (x.f.size ?? 0) - (y.f.size ?? 0));
   const pick = ranked[0];

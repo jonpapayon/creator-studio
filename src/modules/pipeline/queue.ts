@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bus } from '../../shared/events';
@@ -6,6 +7,8 @@ import type { StageName } from '../../shared/schemas';
 import { getDb, nowIso } from '../database/db';
 import { createLogger } from '../../shared/logger';
 import { runPipeline, type PipelineDeps } from './pipeline';
+import { runDirectorJob } from '../director/job';
+import { DIRECTOR_JOB_PREFIX } from '../director/store';
 
 const log = createLogger('cola');
 
@@ -158,9 +161,13 @@ export function startWorker(opts: {
     emitQueue();
     const hb = setInterval(() => getDb().prepare('UPDATE jobs SET heartbeat_at = ? WHERE id = ?').run(nowIso(), job.id), 10_000);
     log.info(`Procesando ${job.project_id} (trabajo #${job.id})`);
+    // Evita que el Mac entre en reposo por inactividad mientras se procesa (no impide el reposo al cerrar la tapa)
+    const awake = process.platform === 'darwin' ? spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }) : null;
     let ok = false;
     try {
-      await runPipeline(job.project_id, { fromStage: (job.stage as StageName) ?? undefined, deps: opts.deps });
+      // Mismo worker único para los proyectos de video y los del AI Video Director (sin renders simultáneos)
+      if (job.project_id.startsWith(DIRECTOR_JOB_PREFIX)) await runDirectorJob(job.project_id.slice(DIRECTOR_JOB_PREFIX.length));
+      else await runPipeline(job.project_id, { fromStage: (job.stage as StageName) ?? undefined, deps: opts.deps });
       finish(job.id, 'done', null);
       ok = true;
     } catch (e) {
@@ -168,6 +175,7 @@ export function startWorker(opts: {
       log.error(`Falló ${job.project_id}: ${(e as Error).message}`);
     } finally {
       clearInterval(hb);
+      awake?.kill();
       // Liberar memoria entre proyectos (render y PCM grandes)
       if (global.gc) global.gc();
     }

@@ -235,7 +235,7 @@ export function brollCandidates(a: EditorialAnalysis): BRollCandidate[] {
         concept: c.concept,
         word: c.word,
         available: m.sentence.end - c.word.start,
-        score: c.score + (m.tags.includes('example') ? 0.8 : 0) + (m.tags.includes('hook') ? -1 : 0),
+        score: c.score + (m.tags.includes('example') ? 0.8 : 0),
       });
     }
   }

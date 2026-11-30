@@ -132,22 +132,29 @@ export function planEdit(input: PlannerInput): Edl {
   if (settings.broll.enabled && input.stock) {
     const maxTotal = settings.broll.maxCoverage * duration;
     let total = 0;
-    const entries = input.stock.entries
-      .filter((e) => e.asset)
-      .map((e) => ({ e, m: moments[e.momentIndex]! }))
-      .filter((x) => x.m);
-    // Prioridad: conceptos de ejemplos y temas recurrentes primero
-    const prio = (x: (typeof entries)[0]) => (x.m.tags.includes('example') ? 2 : 0) + x.m.score * 0.2;
+    // Cada recurso puede colocarse en CUALQUIER aparición de su concepto: se prueban en orden de prioridad.
+    type Slot = { e: (typeof input.stock.entries)[number]; m: Moment; wordStart: number };
+    const slotsFor = (e: (typeof input.stock.entries)[number]): Slot[] =>
+      moments
+        .flatMap((m) => m.concepts.filter((c) => c.concept.id === e.conceptId).map((c) => ({ e, m, wordStart: c.word.start })))
+        .sort((x, y) => Number(y.m.tags.includes('example')) - Number(x.m.tags.includes('example')) || x.wordStart - y.wordStart);
+    const entries = input.stock.entries.filter((e) => e.asset);
+    const prio = (e: (typeof entries)[number]) => Math.max(0, ...slotsFor(e).map((s) => (s.m.tags.includes('example') ? 2 : 0) + s.m.score * 0.2));
     const accepted: BRoll[] = [];
-    for (const { e, m } of [...entries].sort((a, b) => prio(b) - prio(a))) {
+    for (const e of [...entries].sort((a, b) => prio(b) - prio(a))) {
+      for (const { m, wordStart } of slotsFor(e)) {
+        if (tryPlace(e, m, wordStart)) break;
+      }
+    }
+    function tryPlace(e: (typeof entries)[number], m: Moment, wordStart: number): boolean {
       const a = e.asset!;
-      const start = r3(Math.max(0.8, e.wordStart - 0.1));
+      const start = r3(Math.max(0.8, wordStart - 0.1));
       let end = Math.min(start + settings.broll.maxDuration, m.sentence.end + 0.35, duration - 0.6);
       if (end - start < settings.broll.minDuration) end = Math.min(start + settings.broll.minDuration, duration - 0.6);
       const iv = { start, end: r3(end) };
-      if (iv.end - iv.start < settings.broll.minDuration * 0.9) continue;
+      if (iv.end - iv.start < settings.broll.minDuration * 0.9) return false;
       if (a.kind === 'video' && a.duration && a.duration < iv.end - iv.start) iv.end = r3(iv.start + a.duration - 0.1);
-      if (fullBlocks.some((b) => overlaps(b, iv, 0.4))) continue;
+      if (fullBlocks.some((b) => overlaps(b, iv, 0.4))) return false;
       // Dentro de la misma frase se permite alternar recursos seguidos; entre frases, separación mínima.
       const conflict = accepted.some((b) => {
         const sameMoment = moments.findIndex((mm) => b.start >= mm.sentence.start - 0.2 && b.start <= mm.sentence.end) === m.index;
@@ -157,24 +164,25 @@ export function planEdit(input: PlannerInput): Edl {
         // Encadenar: si se solapa con un B-roll de la misma frase, recortar el anterior
         const prev = accepted.find((b) => overlaps(b, iv) && b.start < iv.start && iv.start - b.start >= settings.broll.minDuration * 0.9);
         const sameMoment = prev && prev.start >= m.sentence.start - 0.2;
-        if (!prev || !sameMoment) continue;
-        if (accepted.some((b) => b !== prev && overlaps(b, iv))) continue;
+        if (!prev || !sameMoment) return false;
+        if (accepted.some((b) => b !== prev && overlaps(b, iv))) return false;
         total -= prev.end - prev.start;
         prev.end = iv.start;
         total += prev.end - prev.start;
       }
-      if (total + (iv.end - iv.start) > maxTotal) continue;
+      if (total + (iv.end - iv.start) > maxTotal) return false;
       const need = iv.end - iv.start;
       const clipOffset = a.kind === 'video' && a.duration ? r3(Math.min(1, Math.max(0, (a.duration - need) * 0.3))) : 0;
       const b: BRoll = {
         id: '', start: iv.start, end: iv.end, kind: a.kind, file: input.stockFiles[a.localPath] ?? a.localPath,
         width: a.width, height: a.height, clipOffset, layout: a.layout,
         concept: e.conceptId, query: e.query,
-        reason: `"${m.sentence.words.find((w) => w.start >= e.wordStart - 0.01)?.text ?? e.conceptId}" → ${a.kind === 'video' ? 'video' : 'imagen'} que muestra ${a.description || e.conceptId} (${a.reason})`,
+        reason: `"${m.sentence.words.find((w) => w.start >= wordStart - 0.01)?.text ?? e.conceptId}" → ${a.kind === 'video' ? 'video' : 'imagen'} que muestra ${a.description || e.conceptId} (${a.reason})`,
         credit: { author: a.author, provider: a.provider === 'pexels' ? 'Pexels' : a.provider === 'pixabay' ? 'Pixabay' : a.provider },
       };
       accepted.push(b);
       total += need;
+      return true;
     }
     broll.push(...accepted.sort((a, b) => a.start - b.start));
   }
@@ -190,6 +198,8 @@ export function planEdit(input: PlannerInput): Edl {
       props: { name: input.brand === 'jonatan-constantino' ? 'JONATAN CONSTANTINO' : input.brand, tagline: 'Curiosidad para entender el mundo' },
       reason: 'Identidad de marca al inicio',
     });
+    // Sobre una tarjeta marfil, la firma pasa a tinta oscura para seguir siendo legible
+    if (broll.some((b) => b.layout === 'card' && b.start < 2.8)) topGraphics[0]!.props.dark = true;
     let lastHighlight = -99;
     for (const m of moments) {
       const s = m.sentence;

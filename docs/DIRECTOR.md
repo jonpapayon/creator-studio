@@ -1,0 +1,113 @@
+# AI Video Director
+
+Genera un video explicativo completo (guion, storyboard, voz, subtítulos, motion graphics, mezcla y MP4) a partir de un prompt.
+
+**Desde la interfaz** (`npm run app` → http://127.0.0.1:4321/#/director): prompt, formato, duración, estilo, idioma y voz (con muestra «Escuchar»), velocidad, intensidad, música y volumen bajo la voz, efectos y subtítulos; botón **Generate Video**. La página del proyecto muestra el progreso real por etapas, el storyboard, el brief y el resultado (reproducir, descargar MP4 y .srt, abrir carpeta, volver a renderizar).
+
+**Desde la terminal:**
+
+```bash
+npm run director -- "Explica por qué el cielo es azul" --duration 30 --format 9:16
+npm run director -- --resume <id>        # reanuda o re-renderiza reutilizando lo ya generado
+```
+
+Los trabajos van a la **cola SQLite común**: un único worker procesa los videos grabados y los del Director, de uno en uno (sin renders simultáneos en el Mac de 8 GB). Si la app está abierta, la CLI encola el trabajo en vez de procesarlo en paralelo. Una etapa cuyo artefacto ya existe no se repite: un trabajo interrumpido se reanuda donde quedó.
+
+API: `GET /api/director/options` · `PUT …/:id/storyboard` · `POST …/:id/scenes/:sceneId/regenerate` · `POST …/:id/preview` (prepara voz y tiempos de las escenas cambiadas y devuelve la línea de tiempo) · `GET …/:id/files/(assets/*|audio/voice.wav)` · · `POST /api/director/voice-preview` · `GET|POST /api/director/projects` · `GET /api/director/projects/:id` (estado, brief, storyboard) · `…/:id/video` · `…/:id/download` · `…/:id/srt` · `POST …/:id/run` · `POST …/:id/open-folder`. El progreso llega por SSE (`/api/events`, eventos `type: "director"`).
+
+Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style explainer-motion|editorial-brutalist|brutalist-signal|digital-systems|documentary` · `--lang es|en` · `--voice Paulina` · `--speed 0.8–1.25` · `--intensity low|medium|high` · `--music-mode auto|library|synth` · `--sfx-volume -18` · `--no-sfx-cues` · `--verbatim` · `--no-music` · `--no-sfx` · `--no-subtitles` · `--offline`. El prompt admite hasta 8000 caracteres (también se puede pasar un archivo con `--prompt-file guion.md`).
+
+## Voz
+
+Con Piper instalado (`npm run setup:voice`: entorno Python en `vendor/piper/venv` y voces en `models/piper`), la voz por defecto es **Claude · neural (México)** (`piper:es_MX-claude-high`, Apache-2.0); también está **Ald · neural (México)** (`es_MX-ald-medium`, Unlicense). Las voces de macOS siguen en el selector. `DIRECTOR_TTS=auto|piper|macos-say` fuerza un motor. Piper genera a 22,05 kHz y se remuestrea a 48 kHz; los subtítulos se alinean igual con whisper.
+
+## Guion literal
+
+Si el prompt trae la narración en bloques `Narración: "…"` (también `Voz en off:`, `Narration:`, `VO:`), se usa **palabra por palabra**: no pasa por el Script Generator ni por la corrección final. Se activa con `--verbatim` (casilla «Usar mi guion palabra por palabra») y se detecta solo a partir de 3 bloques. Cada bloque se divide en frases (los puntos suspensivos ante minúscula no cortan; las frases de menos de 4 palabras se unen a la anterior) y cada frase es una escena; el Storyboard Generator recibe además el prompt original para respetar las indicaciones visuales y los nombres de marca.
+
+## Editor de storyboard
+
+En la página de cada proyecto terminado, cada escena se puede:
+
+- **editar**: texto en pantalla, expresión destacada, narración, componente, parámetros (pasos, cifra + fuente, búsqueda de foto), transición, cámara, efecto de sonido y duración mínima;
+- **previsualizar al instante** en el navegador (`@remotion/player` con la misma composición `DirectorMain` y la voz), en bucle por escena o el video completo;
+- **regenerar con IA** sola (escena completa o «solo visual», que conserva la narración), con una indicación opcional;
+- **reordenar** (↑/↓) o **eliminar** (mínimo 3 escenas); el estilo se cambia para todo el video.
+
+«Renderizar cambios» guarda y encola un render **incremental**: el video se compone de un segmento por escena guardado en caché (`render/segments/<hash>.mp4`, ver `segments.ts`). El hash incluye todo lo que aparece en esos frames (la escena, la salida de la anterior si entra con transición, los subtítulos del tramo, formato, estilo, intensidad, perfil y versión del código de composición), con tiempos relativos: alargar una escena desplaza las siguientes sin volver a renderizarlas. Solo se renderizan los segmentos nuevos (reutilizando un único navegador) y se unen con `concat` sin recodificar. La voz, los tiempos por palabra y las fotos también se guardan en caché por escena. Un cambio en los componentes de Remotion invalida todos los segmentos (una vez).
+
+## Pipeline (`src/modules/director/`)
+
+| Etapa | Archivo | Qué hace |
+|---|---|---|
+| Creative Director | `creative/director.ts` | Objetivo, audiencia, mensaje clave, tono, gancho |
+| Script Generator | `creative/script.ts` | Narración en beats ajustada a un presupuesto de palabras (`creative/budget.ts`) |
+| Storyboard Generator | `creative/storyboard.ts` | Una escena por beat, eligiendo componentes de la biblioteca; validación Zod con hasta 2 correcciones y pasada ortográfica final |
+| Asset Manager | `assets.ts` | Fotos de Pixabay/Pexels con la regla de pertinencia existente; sin foto pertinente, la escena se compone sin imagen |
+| Voice Generator | `voice.ts` | TTS por escena: **Piper** (voces neuronales locales, gratis; `npm run setup:voice`) y, como respaldo, macOS `say`; caché por contenido, ajuste automático de velocidad a la duración pedida |
+| Subtitle Synchronizer | `subtitles.ts` | Tiempos por palabra con whisper.cpp; el texto mostrado es siempre el de la narración |
+| Motion Graphics Engine | `src/remotion/director/` | Composición `DirectorMain` y componentes parametrizables |
+| Quality Validator | `src/shared/quality.ts` | Antes de renderizar: legibilidad en móvil, contraste, ortografía, sincronía voz-animación, ritmo, variedad y duración → `quality.json` |
+| Video Renderer | `renderer.ts` | Render Remotion (watchdog, control de memoria), música (biblioteca o sintetizada), mezcla con ducking a −14 LUFS, mux AAC, verificación |
+
+Los proveedores son interfaces: `CreativeLLM` (`llm.ts`, Claude o generador local `creative/offline.ts`), `VoiceProvider`, `StockProvider`.
+
+## Contratos (`src/shared/storyboard.ts`)
+
+`VideoRequest` → `Storyboard` (validado con Zod: ≤ 9 palabras en pantalla, cifras con fuente obligatoria, 2–4 pasos en diagramas, sin tres composiciones iguales seguidas) → `DirectorTimeline` (frames, palabras, imágenes) que consume Remotion.
+
+## Biblioteca de componentes
+
+Todos leen los tokens del estilo (no ramifican por nombre) y hacen aparecer sus elementos cuando la voz los nombra o con un ritmo propio (`src/shared/cues.ts`, el mismo plan que usan los efectos de sonido).
+
+| Componente | Parámetros | Para |
+|---|---|---|
+| `kinetic-title` | texto + énfasis | ganchos, afirmaciones |
+| `counter` · `progress` | `value`, prefijo/sufijo, rótulo, **fuente** | cifras verificables |
+| `bar-chart` | `items` (etiquetas) + `series` (valores) + **fuente**, sufijo = unidad | comparar cifras |
+| `process` | 2–4 pasos | mecanismos, causa → efecto |
+| `flow` | 2–4 herramientas + `label` (núcleo) | automatizaciones, integraciones (iconos por palabra clave) |
+| `timeline` | 2–4 «momento\|qué pasa» | secuencias, esperas |
+| `checklist` | 2–4 elementos | consejos, resúmenes |
+| `split-screen` | `label` «A\|B» + 2–4 filas «malo\|bueno» | antes / después |
+| `notifications` | 2–5 mensajes, `label` = app (genérica), `value` = no leídos | demanda desatendida |
+| `chat` | 1–4 mensajes («>» = del negocio), `value` = minutos de espera, `label` = línea final | conversaciones, abandono |
+| `calendar` | 2–4 citas («Mar 10:00 Corte»), `label` = recordatorio | agenda, recordatorios |
+| `funnel` | 3–4 etapas (+ `series` opcional con fuente) | fugas, conversión |
+| `photo-focus` | `assetQuery` | sustantivos concretos |
+| `collage` | 0–4 etiquetas + foto opcional | contexto, palabras clave |
+| `end-card` | `label` = marca, texto = lema, contacto opcional | cierre de marca |
+
+Además: fondo animado, cámara (push-in/drift), transiciones (cut, fade, slide-up, wipe, zoom), escenas **en negativo** (`inverted`: paleta oscura del estilo, también para los subtítulos) e iconos vectoriales propios (`src/remotion/director/icons.tsx`, sin logotipos de marcas). Los subtítulos van en una banda reservada que no se solapa con el contenido.
+
+## Control de calidad
+
+`checkQuality` (`src/shared/quality.ts`) se ejecuta antes de cada render y en vivo en el editor. Puntúa de 0 a 100 y explica cada problema por escena: palabras que no caben en una línea en móvil, tiempo de lectura insuficiente, contraste WCAG de la paleta (y de la invertida), ortografía básica (tildes frecuentes, palabras repetidas, signos ¿?/¡! sin pareja), elementos que la voz no nombra (entran a ritmo fijo), escenas demasiado cortas para su animación o titulares estáticos de más de 7 s, exceso de titulares («presentación de diapositivas»), poca variedad y desviación de duración. No bloquea el render.
+
+## Estilos visuales (`src/shared/director-styles.ts`)
+
+Cada estilo es un sistema de diseño completo: paleta, tipografía (familia, caja, interletrado, interlineado), tratamiento del énfasis, superficies, imagen, fondo, subtítulos, lenguaje de movimiento, transiciones admitidas, composiciones preferentes y una guía que recibe Claude al escribir el storyboard. Los componentes leen esos tokens (no ramifican por nombre de estilo), así que un estilo nuevo es una entrada más del registro.
+
+| Estilo | Tipografía | Movimiento | Imagen | Subtítulos | Transiciones |
+|---|---|---|---|---|---|
+| **Explainer Motion** | Inter 800 | resorte con stagger | tarjeta redondeada, parallax | píldora oscura | slide-up, wipe, fade, cut, zoom |
+| **Editorial Brutalist** | Space Grotesk 700 MAYÚSCULAS + JetBrains Mono | golpe seco, palabras desde máscara | B/N alto contraste, marco negro y sombra roja | bloque negro, sombra dura | cut, wipe, slide-up |
+| **Digital Systems** | Space Grotesk + JetBrains Mono (cifras) | pasos cuantizados, titular que se decodifica | desaturada, tinte, líneas de barrido, corchetes HUD | consola monoespaciada | wipe, cut, fade |
+| **Brutalist Signal** | Space Grotesk 700 MAYÚSCULAS + JetBrains Mono | golpe seco | B/N, marco duro y sombra naranja | bloque carbón (crema en escenas en negativo) | cut, wipe, slide-up |
+| **Documentary** | DM Serif Display (énfasis en cursiva dorada) + Inter | fundidos largos | a sangre con degradado; si la foto no tiene resolución suficiente (más de 1,6× de ampliación), banda cinematográfica a todo el ancho | sin caja, con sombra | fade, cut |
+
+Si una escena trae una transición que el estilo no admite (por ejemplo, tras cambiar de estilo en el editor), se usa la preferente del estilo. Todas las fuentes son OFL y se copian a `public/fonts` con `npm run setup`.
+
+**QA visual:** `npx tsx scripts/director-stills.ts projects/director/<id>/timeline.json [--styles a,b] [--at 0.75]` renderiza un fotograma por escena y estilo, y crea una hoja de contactos `stills/index.html`. No genera audio ni video.
+
+**Fotos:** el Asset Manager exige que coincida al menos un término *discriminante* de la búsqueda, es decir, uno que no aparezca en casi todos los resultados. Si no hay foto pertinente, la escena se compone sin imagen.
+
+## Artefactos
+
+`projects/director/<id>/`: `state.json` (estado y resultado), `request.json`, `brief.json`, `script.json`, `storyboard.json`, `voice.json` (velocidad ajustada), `assets.json` (foto por escena), `timeline.json`, `render/segments/` (caché de escenas renderizadas), `audio/`, `assets/`, `output/<titulo>.mp4|.srt`, `creditos.txt`, `report.json`, `director.log`.
+
+## Audio
+
+**Música** (`musicMode`): `auto` usa una pista de `library/music` cuyo `mood` encaje con el estilo (o cualquiera si ninguna lo indica) y, si la biblioteca está vacía, la **banda sonora sintetizada** del estilo; `library` solo biblioteca; `synth` siempre sintetizada. La sintetizada (`music-synth.ts`) se genera en el propio proceso, determinista y sin licencias de terceros: electrónica minimalista con bombo y bajo en contratiempo (brutalistas, 118–120 BPM), secuencia digital (Digital Systems), pizzicato luminoso (Explainer) o pads lentos (Documentary). El arreglo sigue al video: intro, más energía en las escenas en negativo y resolución en la tónica con golpe final en la última escena. Va con ducking bajo la voz (`musicUnderVoiceDb`).
+
+**Efectos** (`sfx`, `sfxVolumeDb`, `sfxCues`): uno opcional de entrada por escena (whoosh, impact, rise, pop, tick, click, notify) y, con `sfxCues`, los de cada elemento de los componentes (notificación por tarjeta, pop por mensaje, clic por paso o nodo, tick por elemento marcado, notificación del recordatorio), en los mismos frames que la animación. Todos sintetizados (`sfx.ts`).

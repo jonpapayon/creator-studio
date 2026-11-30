@@ -38,6 +38,7 @@ npm run app                                                    # interfaz en htt
 - [Guía de uso](docs/USER_GUIDE.md) — carpeta automática, interfaz, terminal, configuración, identidad visual
 - [Arquitectura](docs/ARCHITECTURE.md) — módulos, decisiones técnicas, EDL, reglas editoriales
 - [Resolución de problemas](docs/TROUBLESHOOTING.md)
+- [AI Video Director](docs/DIRECTOR.md) — video explicativo completo desde un prompt (`npm run director -- "idea"`)
 - [Informe de compatibilidad del equipo](docs/COMPATIBILITY.md)
 
 ## Pruebas
@@ -51,7 +52,7 @@ npm run test:e2e    # genera material autorizado, procesa de punta a punta y ver
 ## Licencias y contenido de terceros
 
 - Recursos visuales: solo Pixabay (o Pexels) vía API oficial, descargados (sin enlace en caliente), con autor y URL registrados y crédito visible en pantalla y en `creditos.txt` ("por autor vía Pixabay"). Pixabay Content License: el recurso se usa dentro de una obra nueva; no se redistribuye tal cual.
-- Música: solo pistas aportadas por el usuario con licencia declarada en `library/music/library.json`.
+- Música: en la edición de videos grabados, solo pistas aportadas por el usuario con licencia declarada en `library/music/library.json`. El AI Video Director usa esas pistas si encajan con el estilo y, si no hay, una banda sonora sintetizada en el propio proceso (sin licencias de terceros).
 - Fuentes Inter y DM Serif Display: SIL Open Font License.
 - Remotion: licencia gratuita para personas y empresas de hasta 3 empleados ([remotion.dev/license](https://remotion.dev/license)).
 - Los videos (originales y exportados), modelos, binarios y `.env` están excluidos de Git.

@@ -78,11 +78,14 @@ export const HighlightWord: React.FC<{ theme: Theme; total: number; props: Recor
 export const BrandTitle: React.FC<{ theme: Theme; total: number; props: Record<string, unknown> }> = ({ theme, total, props }) => {
   const e = useEnter(0, 0.6);
   const t = useEnter(8, 0.6);
+  const dark = props.dark === true;
+  const ink = dark ? theme.c.black : theme.c.ivory;
+  const shadow = dark ? 'none' : '0 2px 16px rgba(0,0,0,0.55)';
   return (
     <TopZone total={total}>
-      <div style={{ fontFamily: theme.text, fontWeight: 700, fontSize: 34, letterSpacing: 9, color: theme.c.ivory, textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}>{String(props.name ?? '')}</div>
+      <div style={{ fontFamily: theme.text, fontWeight: 700, fontSize: 34, letterSpacing: 9, color: ink, textShadow: shadow }}>{String(props.name ?? '')}</div>
       <div style={{ height: 4, width: 120 * e, background: theme.c.gold, margin: '14px 0' }} />
-      <div style={{ fontFamily: theme.display, fontStyle: 'italic', fontSize: 40, color: theme.c.ivory, opacity: t, textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}>{String(props.tagline ?? '')}</div>
+      <div style={{ fontFamily: theme.display, fontStyle: 'italic', fontSize: 40, color: ink, opacity: t, textShadow: shadow }}>{String(props.tagline ?? '')}</div>
     </TopZone>
   );
 };

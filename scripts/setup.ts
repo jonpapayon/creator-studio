@@ -41,6 +41,9 @@ async function main() {
     ...[400, 600, 700, 800].map((w): [string, string] => [`@fontsource/inter/files/inter-latin-${w}-normal.woff2`, `inter-${w}.woff2`]),
     ['@fontsource/dm-serif-display/files/dm-serif-display-latin-400-normal.woff2', 'dm-serif-display-400.woff2'],
     ['@fontsource/dm-serif-display/files/dm-serif-display-latin-400-italic.woff2', 'dm-serif-display-400-italic.woff2'],
+    // Estilos del AI Video Director (Editorial Brutalist, Digital Systems)
+    ...[500, 700].map((w): [string, string] => [`@fontsource/space-grotesk/files/space-grotesk-latin-${w}-normal.woff2`, `space-grotesk-${w}.woff2`]),
+    ...[400, 700].map((w): [string, string] => [`@fontsource/jetbrains-mono/files/jetbrains-mono-latin-${w}-normal.woff2`, `jetbrains-mono-${w}.woff2`]),
   ];
   for (const [src, dst] of fonts) {
     const to = path.join(PATHS.publicDir, 'fonts', dst);

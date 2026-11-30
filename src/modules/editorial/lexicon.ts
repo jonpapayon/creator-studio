@@ -19,7 +19,19 @@ export interface Concept {
   terms: string[];
   category: string;
   weight: number;
+  /** Términos que indican que el recurso NO muestra el concepto literal (p. ej. "apple blossom"). */
+  exclude: string[];
 }
+
+/** Exclusiones por concepto + globales (logos de marcas, ilustraciones). */
+const EXCLUDE: Record<string, string[]> = {
+  manzana: ['blossom', 'bloom', 'blooming', 'flower', 'flowers', 'iphone', 'macbook', 'logo', 'juice'],
+  naranja: ['color', 'paint', 'juice'],
+  pan: ['pan', 'frying', 'peter'],
+  ratón: ['computer'],
+  red: ['red', 'color'],
+};
+const GLOBAL_EXCLUDE = ['logo', 'brand', 'trademark'];
 
 type Row = [forms: string, query: string, terms: string, category: string, weight: number];
 
@@ -141,6 +153,7 @@ export const CONCEPTS: Concept[] = ROWS.map(([forms, query, terms, category, wei
   terms: terms.split(','),
   category,
   weight,
+  exclude: [...(EXCLUDE[forms.split('|')[0]!] ?? []), ...GLOBAL_EXCLUDE],
 }));
 
 const INDEX = new Map<string, Concept>();

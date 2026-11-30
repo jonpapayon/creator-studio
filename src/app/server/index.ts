@@ -21,6 +21,7 @@ import { sortTakes } from '../../modules/ingestion/ingest';
 import { enqueue, listJobs, startWorker } from '../../modules/pipeline/queue';
 import { moveInboxItemToDone, startWatcher } from '../../modules/pipeline/watcher';
 import { createProject, listProjects, loadProject, projectDir, slugify } from '../../modules/projects/store';
+import { handleDirector } from './director-routes';
 
 const UPLOADS = path.join(PATHS.processing, '_subidas');
 const lastProgress = new Map<string, Extract<PipelineEvent, { type: 'progress' }>>();
@@ -103,6 +104,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (parts[1] === 'health') return json(res, 200, health());
+      if (parts[1] === 'director') return await handleDirector(req, res, parts, { json, readBody, streamFile });
       if (parts[1] === 'jobs') return json(res, 200, listJobs(30));
       if (parts[1] === 'inbox' && req.method === 'GET') {
         fs.mkdirSync(PATHS.inbox, { recursive: true });
@@ -186,7 +188,7 @@ const server = http.createServer(async (req, res) => {
       const file = path.resolve(base, rel);
       if (file.startsWith(base) && fs.existsSync(file) && fs.statSync(file).isFile()) {
         const ext = path.extname(file);
-        const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' }[ext] ?? 'application/octet-stream';
+        const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' }[ext] ?? 'application/octet-stream';
         res.writeHead(200, { 'Content-Type': type });
         return fs.createReadStream(file).pipe(res);
       }

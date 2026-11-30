@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundle } from '@remotion/bundler';
-import { ensureBrowser, makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
+import { ensureBrowser, makeCancelSignal, openBrowser, renderMedia, selectComposition, type HeadlessBrowser } from '@remotion/renderer';
 import type { Brand } from '../../shared/brand';
 import type { StageContext } from '../../shared/events';
 import { PATHS } from '../../shared/paths';
@@ -57,6 +57,12 @@ function hashDir(dirs: string[]): string {
 }
 
 /** Empaqueta la composición una vez y reutiliza el bundle mientras el código no cambie. */
+/** Abre un navegador de render reutilizable (ciérralo con browser.close({ silent: true })). */
+export async function openRenderBrowser(): Promise<HeadlessBrowser> {
+  const b = await resolveBrowser();
+  return openBrowser('chrome', { browserExecutable: b.path, chromeMode: b.chromeMode, logLevel: 'error' });
+}
+
 export async function getBundle(log?: Logger): Promise<string> {
   const hash = hashDir([path.join(PATHS.root, 'src', 'remotion'), path.join(PATHS.root, 'src', 'shared'), PATHS.publicDir]);
   const outDir = path.join(PATHS.cache, 'remotion-bundle', hash);
@@ -96,8 +102,17 @@ export interface RenderResult {
  * controlada con menor carga intermedia, sin degradar la calidad final.
  */
 export async function renderVideo(params: {
-  edl: Edl;
-  brand: Brand;
+  edl?: Edl;
+  brand?: Brand;
+  /** Composición alternativa (p. ej. DirectorMain) y sus props; por defecto CreatorStudioMain con edl + brand. */
+  compositionId?: string;
+  inputProps?: Record<string, unknown>;
+  /** Rango de frames (inclusivo) para renderizar solo un tramo de la composición. */
+  frameRange?: [number, number];
+  /** Navegador ya abierto (openRenderBrowser) para encadenar varios renders sin reabrirlo. */
+  puppeteerInstance?: HeadlessBrowser;
+  /** Servidor de archivos ya iniciado (se reutiliza entre tramos). */
+  fileServerUrl?: string;
   projectDir: string;
   outFile: string;
   profile: RenderProfile;
@@ -112,12 +127,13 @@ export async function renderVideo(params: {
   }
   ctx.progress(0.01, 'Preparando navegador de render');
   const browser = await resolveBrowser();
-  const browserExecutable = browser.path;
-  const chromeMode = browser.chromeMode;
+  let browserExecutable = browser.path;
+  let chromeMode = browser.chromeMode;
   ctx.progress(0.02, 'Empaquetando composición');
   const serveUrl = await getBundle(log);
-  const server = await startFileServer(params.projectDir);
-  const inputProps = { edl: params.edl, brand: params.brand, baseUrl: server.url };
+  const server = params.fileServerUrl ? { url: params.fileServerUrl, close: async () => {} } : await startFileServer(params.projectDir);
+  const inputProps = { ...(params.inputProps ?? { edl: params.edl, brand: params.brand }), baseUrl: server.url };
+  const puppeteerInstance = params.puppeteerInstance;
   const t0 = Date.now();
   const maxAttempts = params.maxAttempts ?? 3;
   try {
@@ -127,15 +143,20 @@ export async function renderVideo(params: {
       log.info(`Render ${params.profile}: ${plan.note}`);
       ctx.info(`Render (${params.profile}): ${plan.note}`);
       try {
-        const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps, logLevel: 'error', browserExecutable, chromeMode });
-        const total = composition.durationInFrames;
+        const composition = await selectComposition({ serveUrl, id: params.compositionId ?? COMPOSITION_ID, inputProps, logLevel: 'error', browserExecutable, chromeMode, puppeteerInstance });
+        const total = params.frameRange ? params.frameRange[1] - params.frameRange[0] + 1 : composition.durationInFrames;
         // Watchdog: si no avanza ningún frame en STALL_MS, se cancela y se reintenta con menos carga
         const { cancelSignal, cancel } = makeCancelSignal();
-        let lastAdvance = Date.now();
+        // Reloj monotónico (en macOS no avanza mientras el equipo duerme) + detección de saltos al despertar
+        let lastAdvance = performance.now();
+        let lastTick = performance.now();
         let lastCount = -1;
         let stalled = false;
         const watchdog = setInterval(() => {
-          if (Date.now() - lastAdvance > STALL_MS) {
+          const now = performance.now();
+          if (now - lastTick > 20_000) lastAdvance = now; // el proceso estuvo suspendido: no cuenta como bloqueo
+          lastTick = now;
+          if (now - lastAdvance > STALL_MS) {
             stalled = true;
             log.warn(`Render sin progreso durante ${STALL_MS / 1000}s (frames ${lastCount}/${total}); se cancela`);
             cancel();
@@ -146,6 +167,8 @@ export async function renderVideo(params: {
           cancelSignal,
           serveUrl,
           composition,
+          frameRange: params.frameRange ?? null,
+          puppeteerInstance,
           inputProps,
           browserExecutable,
           chromeMode,
@@ -169,7 +192,7 @@ export async function renderVideo(params: {
             const count = renderedFrames + encodedFrames;
             if (count !== lastCount) {
               lastCount = count;
-              lastAdvance = Date.now();
+              lastAdvance = performance.now();
             }
             const frac = stitchStage === 'muxing' ? 0.99 : (renderedFrames + encodedFrames) / (2 * total);
             ctx.progress(0.03 + 0.96 * frac, `Frames renderizados ${renderedFrames}/${total} · codificados ${encodedFrames}/${total}`);
@@ -187,6 +210,16 @@ export async function renderVideo(params: {
         const msg = (e as Error).message ?? String(e);
         log.error(`Render falló (intento ${attempt + 1}/${maxAttempts})`, msg.slice(0, 2000));
         ctx.warn(`Render falló (intento ${attempt + 1}): ${msg.slice(0, 200)}`);
+        // Chrome del sistema no arranca (p. ej. se actualizó con una instancia vieja abierta):
+        // se cambia a Chrome for Testing, aislado dentro del proyecto.
+        if (/connect to the browser|Failed to launch|browser process/i.test(msg) && browserExecutable === browser.path && !process.env.BROWSER_EXECUTABLE) {
+          ctx.info('Chrome del sistema no arrancó; se usa Chrome for Testing del proyecto (primera vez: descarga)');
+          const b = await ensureBrowser({ logLevel: 'error', chromeMode: 'chrome-for-testing' });
+          if (b.type === 'local-puppeteer-browser') {
+            browserExecutable = b.path;
+            chromeMode = 'chrome-for-testing';
+          }
+        }
         if (attempt + 1 < maxAttempts) ctx.info('Reintentando con menor concurrencia y caché (misma calidad final)');
       }
     }

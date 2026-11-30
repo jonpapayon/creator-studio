@@ -42,6 +42,8 @@ export function evaluateAsset(
   if (!desc) return reject('sin descripción verificable');
   const blocked = opts.blocklist.find((b) => desc.includes(b.replace(/-/g, ' ')));
   if (blocked) return reject(`bloqueado por identidad de marca (${blocked})`);
+  const excluded = termMatches(desc.split(/[\s,]+/).slice(0, 6).join(' '), concept.exclude ?? []);
+  if (excluded.length) return reject(`muestra otra cosa (${excluded.join(', ')})`);
   const matches = termMatches(desc, concept.terms);
   if (matches.length === 0) return reject(`no muestra "${concept.id}" (descripción: "${asset.description.slice(0, 60)}")`);
   if (asset.kind === 'video' && (asset.duration ?? 0) < opts.minDuration) return reject(`duración insuficiente (${asset.duration}s)`);
@@ -63,6 +65,9 @@ export function evaluateAsset(
   if (!file) return reject('resolución insuficiente para 1080x1920 sin ampliar');
   const layout: 'full' | 'card' = file === full && asset.kind === 'video' ? 'full' : 'card';
   let score = matches.length * 2 + (layout === 'full' ? 2 : 0) + (asset.kind === 'video' ? 1.5 : 0) + (file.height > file.width ? 1 : 0);
+  // Tema principal: el término aparece entre las primeras etiquetas/palabras de la descripción
+  const head = desc.split(/[\s,]+/).filter(Boolean).slice(0, 4).join(' ');
+  if (termMatches(head, concept.terms).length) score += 2;
   score -= Math.min(3, opts.usedBefore * 1.5); // evita repetir constantemente los mismos recursos
   return { accepted: true, score, file, layout, reason: `coincide con: ${matches.join(', ')}` };
 }

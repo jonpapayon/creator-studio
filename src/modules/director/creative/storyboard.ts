@@ -1,0 +1,224 @@
+import { z } from 'zod';
+import { STYLES } from '../../../shared/director-styles';
+import {
+  CameraSchema,
+  CompositionSchema,
+  SfxSchema,
+  StoryboardSchema,
+  TransitionSchema,
+  type Scene,
+  type Storyboard,
+  type VideoRequest,
+} from '../../../shared/storyboard';
+import type { CreativeLLM } from '../llm';
+import { LANGUAGE_NAME, WORDS_PER_SEC, countWords } from './budget';
+import { DIRECTOR_SYSTEM, type CreativeBrief } from './director';
+import type { Script } from './script';
+
+/**
+ * Etapa 3 — Storyboard Generator: convierte el guion en escenas que combinan componentes
+ * de la biblioteca de motion graphics. Salida validada con StoryboardSchema (Zod) y corregida
+ * por el modelo si no cumple las reglas.
+ */
+
+// Esquema "suelto" para la salida estructurada; las reglas finas las aplica StoryboardSchema.
+const LlmSceneSchema = z.object({
+  narration: z.string(),
+  onScreenText: z.string().describe('Max 9 words. Not a copy of the narration: a headline that complements it'),
+  composition: CompositionSchema,
+  emphasis: z.string().nullable().describe('One word or short phrase from onScreenText to highlight, or null'),
+  items: z.array(z.string()).describe('Elements of the component, see the catalog (steps, messages, stages, appointments, nodes, "a|b" pairs); empty for kinetic-title/counter/progress/photo-focus'),
+  series: z.array(z.number()).describe('One number per item for bar-chart (and optionally funnel); empty otherwise. Requires source'),
+  value: z.number().nullable(),
+  prefix: z.string().nullable(),
+  suffix: z.string().nullable(),
+  label: z.string().nullable().describe('Counter/progress caption; chat closing system line; split-screen headers "A|B"; calendar reminder text; flow hub name; end-card brand name'),
+  source: z.string().nullable().describe('Verifiable source for any figure (organisation + year), else null'),
+  assetQuery: z.string().nullable().describe('English stock-photo search, 2–4 concrete nouns, for photo-focus only'),
+  inverted: z.boolean().describe('Dark (negative) scene, to mark a turn in the story or the closing; use sparingly'),
+  camera: CameraSchema,
+  transition: TransitionSchema.describe('Transition INTO this scene'),
+  sfx: SfxSchema,
+});
+const LlmStoryboardSchema = z.object({ scenes: z.array(LlmSceneSchema) });
+type LlmScene = z.infer<typeof LlmSceneSchema>;
+
+export const CATALOG = `Component library (choose one per scene, parametrise it; you cannot create new components):
+- kinetic-title: headline animated word by word, emphasised word in accent colour. For hooks, claims, transitions of thought. Uses onScreenText + emphasis.
+- counter: one big number counting up, prefix/suffix (e.g. "%", "M", "x"), label below and source line. ONLY for well-established figures with a verifiable source.
+- progress: animated bar 0–100 with label and source. For proportions with a verifiable source.
+- bar-chart: 2–5 horizontal bars (items = short labels ≤18 chars, series = values, suffix = unit) with a mandatory source. For comparing real, sourced figures.
+- process: 2–4 step diagram drawn with connectors (items ≤28 chars). For mechanisms, cause → effect, how-it-works.
+- flow: automation/integration hub; a central node (label = hub name, e.g. "Sistema") connects to 2–4 tools (items ≤18 chars, e.g. "WhatsApp", "Calendario", "Base de clientes", "Reseñas") and data pulses travel between them. Icons are chosen from the item words.
+- timeline: 2–4 moments on an axis, items "when|what" (each part ≤26 chars), e.g. "0 min|Pregunta el precio". For sequences in time, waiting, escalation.
+- checklist: 2–4 items ticking in (items ≤28 chars). For tips, requirements, recaps.
+- split-screen: before/after comparison; label = two headers "A|B" (e.g. "Sin procesos|Con procesos"), items = 2–4 rows "bad|good" (each part ≤24 chars). The left side gets crossed out, the right side ticked.
+- notifications: incoming message notifications piling up with an unread badge (items = 2–5 message previews ≤44 chars, label = generic app name like "Mensajes", value = unread count shown at the end). For demand, overload, being ignored. No brand logos.
+- chat: fictional chat interface (items = 1–4 messages ≤56 chars; prefix a message with ">" if the business sends it), value = minutes the customer waits (a clock fast-forwards), label = closing system line (e.g. "El cliente salió del chat"). For customer conversations, slow replies, abandonment.
+- calendar: weekly calendar where 2–4 appointments drop in by themselves (items like "Mar 10:00 Corte", ≤24 chars), label = reminder text sent at the end (e.g. "Mañana 10:00 · confirma tu cita"). For booking, scheduling, reminders.
+- funnel: 3–4 stage funnel (items ≤24 chars) with customers falling through and leaking out at each stage; series optional (then source required). For drop-off, lost leads, conversion.
+- photo-focus: photo card with parallax plus headline (assetQuery in English). Use at most twice per video.
+- collage: editorial collage of geometric blocks, an optional photo (assetQuery) and 0–4 sticker tags (items ≤22 chars). For mood, context, a list of keywords.
+- end-card: closing brand card; label = brand name (required), onScreenText = tagline, items = optional single contact line (URL/handle). Only for the last scene and only if a brand is given.
+Scene "inverted": true renders the scene on the dark palette (good for the turn to the solution and for the end card); keep most scenes light.
+Camera: push-in (default, slow), drift (lateral float for calm scenes), none (only for dense diagrams and interfaces).
+SFX for the scene entrance (sparse, none for most): whoosh on strong transitions, impact for a hard statement or the end card, rise before a reveal, pop/tick/click/notify for small accents. Components already add their own subtle cue sounds (notifications, messages, steps), so do not duplicate them.`;
+
+export interface StoryboardGenerator {
+  storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard>;
+}
+
+export interface SceneRegenerator {
+  /**
+   * Reescribe una sola escena manteniendo el resto intacto.
+   * mode 'visual': conserva la narración y solo cambia la puesta en escena.
+   */
+  regenerateScene(req: VideoRequest, brief: CreativeBrief, sb: Storyboard, sceneId: string, opts: { mode: 'all' | 'visual'; instruction?: string }): Promise<Storyboard>;
+}
+
+export class LLMStoryboardGenerator implements StoryboardGenerator, SceneRegenerator {
+  constructor(private llm: CreativeLLM) {}
+
+  async storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard> {
+    const style = STYLES[req.style];
+    const base = `Creative brief:
+${JSON.stringify(brief, null, 2)}
+
+Original request (follow its visual directions, brand names and scene intentions when present):
+${req.prompt.slice(0, 6000)}
+
+Narration script (one beat = one scene, ${req.verbatim ? 'the narration is the client\'s approved script: copy it EXACTLY, character by character' : 'keep the narration text verbatim unless it has an error'}):
+${script.beats.map((b, i) => `${i + 1}. [${b.purpose}] ${b.narration}`).join('\n')}
+
+Visual style:
+${style.guide}
+
+${CATALOG}
+
+Rules:
+- Exactly one scene per beat, in order.
+- On-screen text in ${LANGUAGE_NAME[req.language]}, flawless spelling, max 9 words, complements (never duplicates) the narration. Subtitles already show the narration.
+- Vary compositions: never three equal compositions in a row; prefer kinetic-title or notifications for the hook. Favour interfaces and diagrams over plain titles: a video must not feel like a slideshow.
+- Numbers on screen only with a verifiable source in "source"; if you are not sure, use another component.
+- Animation intensity requested: ${req.intensity}. Format: ${req.format}.`;
+
+    let raw = await this.llm.generate({ label: 'el storyboard', system: DIRECTOR_SYSTEM, user: base, schema: LlmStoryboardSchema });
+    let result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes));
+    for (let attempt = 0; !result.success && attempt < 2; attempt++) {
+      const problems = result.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
+      raw = await this.llm.generate({
+        label: 'el storyboard (corrección)',
+        system: DIRECTOR_SYSTEM,
+        user: `${base}\n\nYour previous storyboard:\n${JSON.stringify(raw, null, 2)}\n\nIt failed validation:\n${problems}\n\nReturn the corrected storyboard.`,
+        schema: LlmStoryboardSchema,
+      });
+      result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes));
+    }
+    if (!result.success) {
+      throw new Error(`Storyboard no válido tras 2 correcciones:\n${result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')}`);
+    }
+    return this.proofread(req, result.data);
+  }
+
+  async regenerateScene(req: VideoRequest, brief: CreativeBrief, sb: Storyboard, sceneId: string, opts: { mode: 'all' | 'visual'; instruction?: string }): Promise<Storyboard> {
+    const index = sb.scenes.findIndex((s) => s.id === sceneId);
+    if (index < 0) throw new Error(`Escena no encontrada: ${sceneId}`);
+    const current = sb.scenes[index]!;
+    const style = STYLES[sb.style];
+    const outline = sb.scenes.map((s, i) => `${i + 1}. [${s.composition}] "${s.onScreenText}" — ${s.narration}${i === index ? '   <== SCENE TO REWRITE' : ''}`).join('\n');
+    const base = `Creative brief:
+${JSON.stringify(brief, null, 2)}
+
+Current storyboard (keep every other scene as is):
+${outline}
+
+Visual style:
+${style.guide}
+
+${CATALOG}
+
+Rewrite scene ${index + 1} only. It must still flow from scene ${index} into scene ${index + 2}.
+${opts.mode === 'visual' ? `Keep this narration EXACTLY: "${current.narration}". Change only the visual treatment (component, on-screen text, parameters, transition).` : `You may rewrite the narration, keeping roughly the same length (${countWords(current.narration)} words).`}
+${opts.instruction?.trim() ? `Director's note for this scene: ${opts.instruction.trim()}` : 'Make it clearly better or different from the current version.'}
+Current version: ${JSON.stringify(current)}
+On-screen text in ${LANGUAGE_NAME[req.language]}, flawless spelling and grammar, max 9 words. Numbers only with a verifiable source.`;
+    const schema = z.object({ scene: LlmSceneSchema });
+    let attempt = await this.llm.generate({ label: 'la escena', system: DIRECTOR_SYSTEM, user: base, schema });
+    const build = (sc: LlmScene) => {
+      if (opts.mode === 'visual') sc = { ...sc, narration: current.narration };
+      const one = (toStoryboard(req, brief, [sc]) as Storyboard).scenes[0]!;
+      const scene = { ...one, id: current.id, minDurationSec: current.minDurationSec, transition: index === 0 ? 'cut' : one.transition };
+      return { ...sb, scenes: sb.scenes.map((s, i) => (i === index ? scene : s)) };
+    };
+    let result = StoryboardSchema.safeParse(build(attempt.scene));
+    if (!result.success) {
+      const problems = result.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
+      attempt = await this.llm.generate({ label: 'la escena (corrección)', system: DIRECTOR_SYSTEM, user: `${base}\n\nYour previous attempt:\n${JSON.stringify(attempt.scene)}\nfailed validation:\n${problems}\nReturn the corrected scene.`, schema });
+      result = StoryboardSchema.safeParse(build(attempt.scene));
+    }
+    if (!result.success) throw new Error(`La escena regenerada no es válida: ${result.error.issues.map((i) => i.message).join('; ')}`);
+    return result.data;
+  }
+
+  /** Corrección final de ortografía y gramática de todo el texto visible y narrado. */
+  private async proofread(req: VideoRequest, sb: Storyboard): Promise<Storyboard> {
+    const texts = sb.scenes.map((s) => ({ narration: s.narration, onScreenText: s.onScreenText, emphasis: s.visual.emphasis, items: s.visual.items, label: s.visual.label }));
+    const fixed = await this.llm.generate({
+      label: 'la corrección ortográfica',
+      system: 'You are a meticulous native copy editor.',
+      user: `Proofread these video texts in ${LANGUAGE_NAME[req.language]}: spelling, accents, punctuation, grammar (including verb mood and agreement) and idiomatic phrasing. Change only what is wrong; keep length, meaning and tone. "emphasis" must remain an exact substring of "onScreenText". Keep the "|" separators and a leading ">" in items exactly as they are; keep brand names unchanged. Return the same number of entries in the same order.\n\n${JSON.stringify(texts, null, 2)}`,
+      schema: ProofSchema,
+    });
+    if (fixed.scenes.length !== sb.scenes.length) return sb;
+    const candidate = {
+      ...sb,
+      scenes: sb.scenes.map((s, i) => {
+        const f = fixed.scenes[i]!;
+        return { ...s, narration: f.narration.trim(), onScreenText: f.onScreenText.trim(), visual: { ...s.visual, emphasis: nullIfBlank(f.emphasis), items: f.items.map((x) => x.trim()).filter(Boolean), label: s.composition === 'end-card' ? s.visual.label : nullIfBlank(f.label ?? null) } };
+      }),
+    };
+    const ok = StoryboardSchema.safeParse(candidate);
+    return ok.success ? ok.data : sb;
+  }
+}
+
+const ProofSchema = z.object({
+  scenes: z.array(z.object({ narration: z.string(), onScreenText: z.string(), emphasis: z.string().nullable(), items: z.array(z.string()), label: z.string().nullable() })),
+});
+
+const nullIfBlank = (s: string | null) => (s && s.trim() ? s.trim() : null);
+
+export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: LlmScene[]): unknown {
+  return {
+    version: 1,
+    title: brief.title,
+    brief: { objective: brief.objective, audience: brief.audience, keyMessage: brief.keyMessage, tone: brief.tone },
+    hook: brief.hook,
+    style: req.style,
+    scenes: scenes.map(
+      (s, i): Scene => ({
+        id: `s${i + 1}`,
+        durationSec: Math.max(1.5, Math.min(12, Math.round((countWords(s.narration) / WORDS_PER_SEC[req.language]) * 10) / 10 + 0.3)),
+        minDurationSec: null,
+        narration: s.narration.trim(),
+        onScreenText: s.onScreenText.trim(),
+        composition: s.composition,
+        inverted: s.inverted ?? false,
+        visual: {
+          emphasis: nullIfBlank(s.emphasis),
+          items: s.items.map((x) => x.trim()).filter(Boolean),
+          series: s.series ?? [],
+          value: s.value,
+          prefix: nullIfBlank(s.prefix),
+          suffix: nullIfBlank(s.suffix),
+          label: nullIfBlank(s.label),
+          source: nullIfBlank(s.source),
+          assetQuery: nullIfBlank(s.assetQuery),
+        },
+        camera: s.camera,
+        transition: i === 0 ? 'cut' : s.transition,
+        sfx: s.sfx,
+      }),
+    ),
+  };
+}

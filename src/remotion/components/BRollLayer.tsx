@@ -53,15 +53,19 @@ const BRollItem: React.FC<{ b: BRoll; baseUrl: string; theme: Theme; fade: boole
   }
   // Tarjeta editorial: el recurso enmarcado sobre fondo marfil (fotografías u horizontales).
   const enter = interpolate(frame, [0, Math.round(0.35 * fps)], [0, 1], { extrapolateRight: 'clamp', easing: Easing.bezier(0.2, 0.8, 0.2, 1) });
-  const cardW = 1080 - 2 * 90;
+  // La tarjeta deja libre la zona de gráficos superiores y termina antes de los subtítulos
   const ratio = Math.min(1.25, Math.max(0.75, b.height / b.width));
+  const top = SAFE.top + 150;
+  const maxH = 1150 - top;
+  const cardW = Math.min(1080 - 2 * 90, maxH / ratio);
+  const left = (1080 - cardW) / 2;
   return (
     <AbsoluteFill style={{ opacity, backgroundColor: theme.c.ivory }}>
       <div
         style={{
           position: 'absolute',
-          left: 90,
-          top: SAFE.top + 40 + (1 - enter) * 40,
+          left,
+          top: top + (1 - enter) * 40,
           width: cardW,
           height: cardW * ratio,
           borderRadius: 28,
@@ -72,7 +76,7 @@ const BRollItem: React.FC<{ b: BRoll; baseUrl: string; theme: Theme; fade: boole
       >
         <Media b={b} baseUrl={baseUrl} style={{ width: '100%', height: '100%' }} />
       </div>
-      <div style={{ position: 'absolute', left: 90, top: SAFE.top + 40 + cardW * ratio + 28, fontFamily: theme.text, fontSize: 24, fontWeight: 600, color: theme.c.gray, letterSpacing: 0.3, opacity: enter }}>
+      <div style={{ position: 'absolute', left, top: top + cardW * ratio + 24, fontFamily: theme.text, fontSize: 24, fontWeight: 600, color: theme.c.gray, letterSpacing: 0.3, opacity: enter }}>
         {b.kind === 'video' ? 'Video' : 'Foto'}: {b.credit.author} · {b.credit.provider}
       </div>
     </AbsoluteFill>
