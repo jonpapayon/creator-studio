@@ -136,8 +136,15 @@ export function DirectorProject({ id }: { id: string }) {
               <a className="btn ghost" href={`/api/director/projects/${id}/srt`}>Subtítulos .srt</a>
               <button className="btn ghost" onClick={() => director.openFolder(id)}>Abrir carpeta</button>
               <button className="btn ghost" onClick={run} title="Vuelve a renderizar con el storyboard actual, sin llamar a la IA">Volver a renderizar</button>
+              <button className="btn ghost" onClick={() => director.run(id, true).then(load)} title="Render rápido con una voz local veloz para revisar ritmo y visuales; no sustituye al video final">Borrador rápido</button>
               <a className="btn ghost" href={`#/voces?project=${id}`} title="Cambiar voz o interpretación y regenerar solo la narración">Voz y narración</a>
             </div>
+            {state.draft && (
+              <details style={{ margin: '12px 0' }}>
+                <summary>Borrador ({fmtDuration(state.draft.durationSec)} · voz {state.draft.voice})</summary>
+                <video className="player" style={{ aspectRatio: ASPECT[request.format], maxWidth: 260, marginTop: 8 }} src={`/api/director/projects/${id}/draft-video?t=${encodeURIComponent(state.draft.finishedAt)}`} controls playsInline />
+              </details>
+            )}
             {d.report?.music && (
               <p className="muted">Música: {d.report.music.source === "none" ? "sin música" : d.report.music.title}</p>
             )}
@@ -146,6 +153,17 @@ export function DirectorProject({ id }: { id: string }) {
               <>
                 <h2>Avisos</h2>
                 {state.warnings.map((w) => <div key={w} className="warn">⚠ {w}</div>)}
+              </>
+            )}
+            {d.concept?.chosen && (
+              <>
+                <h2>Concepto{d.concept.source === 'auto' ? ' (recomendado por el Director)' : ''}</h2>
+                <dl className="summary">
+                  <dt>Idea</dt><dd>{d.concept.chosen.title}</dd>
+                  <dt>Metáfora</dt><dd>{d.concept.chosen.metaphor}</dd>
+                  <dt>Motivo</dt><dd>{d.concept.chosen.visualMotif}</dd>
+                  <dt>Arco</dt><dd>{d.concept.chosen.arc}</dd>
+                </dl>
               </>
             )}
             {brief && (

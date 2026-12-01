@@ -99,7 +99,7 @@ export const DataConverge: React.FC<{ scene: Scene }> = ({ scene }) => {
       <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 200 * u, width: content.w, ...displayType(style, headSize), lineHeight: Math.max(1, style.type.lineHeight), opacity: progress(frame, lock, lock + 8), transform: `translateY(${lerp(progress(frame, lock, lock + 8), 30 * u, 0)}px)` }}>
         <Emphasis text={scene.onScreenText} emphasis={scene.visual.emphasis} />
       </div>
-      <div style={{ position: 'absolute', left: content.x, top: content.y - 6 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 30 * u }}>
+      <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 262 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 30 * u }}>
         <span>FUENTES {String(n).padStart(2, '0')}</span>
         <span style={{ color: p.primary }}>CONECTADAS {String(plan.frames.filter((f) => frame >= f).length).padStart(2, '0')}</span>
       </div>

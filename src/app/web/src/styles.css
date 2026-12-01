@@ -199,3 +199,15 @@ button.link { border: 0; background: none; padding: 0; color: var(--black); text
 .vs-result { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; background: var(--paper); }
 .vs-segments { margin: 10px 0 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 .vs-segments .emph { text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
+
+/* Conceptos del Director */
+.concepts { display: grid; gap: 8px; margin-bottom: 12px; }
+.concept { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); cursor: pointer; font: inherit; font-size: 13px; }
+.concept.sel { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+
+/* Editor: línea de tiempo, motivo y capas */
+.timeline-strip { border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); padding: 8px; margin-bottom: 12px; }
+.timeline-strip.empty { padding: 14px; font-size: 13px; }
+.motif-editor { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; background: var(--paper); font-size: 13px; }
+.layers-panel { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 10px; }
+.layer-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }

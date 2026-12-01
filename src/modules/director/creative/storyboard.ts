@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { STYLES } from '../../../shared/director-styles';
 import {
+  LayerSchema,
+  MotifSchema,
+  type Motif,
   CameraSchema,
   CompositionSchema,
   SfxSchema,
@@ -13,6 +16,9 @@ import {
 import type { CreativeLLM } from '../llm';
 import { LANGUAGE_NAME, WORDS_PER_SEC, countWords } from './budget';
 import { DIRECTOR_SYSTEM, type CreativeBrief } from './director';
+import { conceptBrief } from './concept';
+import { checkQuality, minSceneSec } from '../../../shared/quality';
+import { ITEM_RULES } from '../../../shared/storyboard';
 import type { Script } from './script';
 
 /**
@@ -39,8 +45,26 @@ const LlmSceneSchema = z.object({
   camera: CameraSchema,
   transition: TransitionSchema.describe('Transition INTO this scene'),
   sfx: SfxSchema,
+  layers: z.array(LayerSchema).describe('Free-composition layers: the whole scene for "canvas"; for other components only small decorative layers (badge, icon, shape, particles) in empty margins. Empty array if not needed'),
 });
-const LlmStoryboardSchema = z.object({ scenes: z.array(LlmSceneSchema) });
+const LlmStoryboardSchema = z.object({
+  scenes: z.array(LlmSceneSchema),
+  motif: z
+    .object({
+      kind: MotifSchema.shape.kind,
+      position: MotifSchema.shape.position,
+      states: z.array(z.object({ scene: z.string().describe('Scene id, e.g. "s1"'), value: z.string().describe('Value shown from that scene on, ≤24 chars') })).describe('At least the first scene; add an entry whenever the value changes'),
+      hideIn: z.array(z.string()),
+    })
+    .nullable()
+    .describe('Persistent motif from the concept (top band through the whole video), or null'),
+});
+
+/** Motivo de la IA (lista de estados) → motivo del storyboard (estado por id de escena). */
+function toMotif(m: z.infer<typeof LlmStoryboardSchema>['motif'] | undefined): Motif | null {
+  if (!m || !m.states.length) return null;
+  return { kind: m.kind, position: m.position, hideIn: m.hideIn, states: Object.fromEntries(m.states.map((x) => [x.scene.trim(), x.value.trim().slice(0, 24)])) };
+}
 type LlmScene = z.infer<typeof LlmSceneSchema>;
 
 export const CATALOG = `Component library (choose one per scene, parametrise it; you cannot create new components):
@@ -65,9 +89,28 @@ export const CATALOG = `Component library (choose one per scene, parametrise it;
 - query: fictional business-intelligence interface; items[0] = the question typed in the field, items[1..] = answer rows; label = mode: intro (field + suggestion chips), bars (ranking), list (inactive clients), heatmap (weekly pattern), segments (client types). All figures are illustrative and labelled as such.
 - statement-close: closing where the final phrase fills the screen; label = brand wordmark (required), items = optional website.
 - end-card: closing brand card; label = brand name (required), onScreenText = tagline, items = optional single contact line (URL/handle). Only for the last scene and only if a brand is given.
+- canvas: FREE COMPOSITION built from layers (use it when no component fits the concept's metaphor, or for the concept's signature images). The headline sits on top; layers live in the area below, positioned with x, y, w, h as fractions (0–1) of that area. Layer types: text (size s/m/l/xl), shape (detail: rect, circle, ring, line, arrow), icon (text: chat, calendar, users, bell, star, refresh, mail, clock, money, bolt, check, phone, chart, store, cross, database, send, dot — or a keyword), counter (value + detail suffix + text label; illustrative unless sourced), connector (from/to = layer indexes), badge, card (text title + detail line), particles (value = density), bar (value 0–100 + text label), image (uses the scene's assetQuery photo). enter.anim: fade, rise, pop, draw, wipe, type, mask; enter.word = the narration word that triggers it (preferred) or enter.sec; loop: float, pulse, spin, drift; tone: ink, primary, accent, muted, surface; sfx per layer (sparse). Keep 3–10 layers, text layers must not overlap, leave margins. Use canvas for at most 2–3 scenes per video (the concept's signature images); the rest should use the specialised components.
+Layers on other components: only small decorative layers (badge, icon, shape, particles) in empty margins, never over text.
+Motif (storyboard level, optional but recommended when the concept has a recurring element): kind counter | clock | tag | progress | dots, shown in the top band through the whole video; states = list of {scene, value}: the value shown from that scene on (e.g. s1 "DÍA 1", s6 "DÍA 2"; clock "09:14"; progress "40%"), always including s1; hideIn = scene ids where it hides (e.g. the closing).
+Transitions available (the style decides which are allowed): cut, fade, slide-up, wipe, zoom, iris (circle opening), push (scenes slide sideways), bars (horizontal bars fill).
 Scene "inverted": true renders the scene on the dark palette (good for the turn to the solution and for the end card); keep most scenes light.
 Camera: push-in (default, slow), drift (lateral float for calm scenes), none (only for dense diagrams and interfaces).
 SFX for the scene entrance (sparse, none for most): whoosh on strong transitions, impact for a hard statement or the end card, rise before a reveal, pop/tick/click/notify for small accents. Components already add their own subtle cue sounds (notifications, messages, steps), so do not duplicate them.`;
+
+/**
+ * Presupuestos por componente para la IA: segundos mínimos para que la animación se vea completa y texto
+ * que cabe. Se calculan con las mismas reglas que el control de calidad (minSceneSec, ITEM_RULES).
+ */
+export function budgetsText(): string {
+  const probe = (composition: string, items: number, extra: Record<string, unknown> = {}) =>
+    minSceneSec({ id: 's1', durationSec: 3, minDurationSec: null, narration: 'x', onScreenText: 'x', composition, inverted: false, layers: [], cueShift: 0, voiceTake: 0, camera: 'none', transition: 'cut', sfx: 'none', visual: { emphasis: null, items: Array(items).fill('x'), series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, ...extra } } as never);
+  const lines = Object.entries(ITEM_RULES).map(([c, r]) => `- ${c}: ${r!.min}–${r!.max} items, ≤${r!.chars} chars each; needs ≥${probe(c, r!.max).toFixed(1)} s with ${r!.max} items (≥${probe(c, Math.max(1, r!.min)).toFixed(1)} s with ${Math.max(1, r!.min)}).`);
+  return `Timing and text budgets (a scene lasts about as long as its narration: ~2.5 words per second, so a 10-word narration ≈ 4 s):
+${lines.join('\n')}
+- chat with a wait clock and closing line: add ~3 s. calendar with a reminder: add ~1.6 s.
+- On-screen reading limit: headline + items must be readable in the scene time (≈3 words per second). Prefer fewer, shorter items; if the narration is short, use fewer items or a simpler component.
+- Give each scene enough narration to cover its component's minimum time, or choose a lighter component.`;
+}
 
 export interface StoryboardGenerator {
   storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard>;
@@ -82,6 +125,8 @@ export interface SceneRegenerator {
 }
 
 export class LLMStoryboardGenerator implements StoryboardGenerator, SceneRegenerator {
+  /** Puntuación de calidad antes y después de la ronda de corrección (para el banco de pruebas y los registros). */
+  lastQuality: { before: number; after: number; rounds: number } | null = null;
   constructor(private llm: CreativeLLM) {}
 
   async storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard> {
@@ -98,17 +143,23 @@ ${script.beats.map((b, i) => `${i + 1}. [${b.purpose}] ${b.narration}`).join('\n
 Visual style:
 ${style.guide}
 
+${conceptBrief(req.concept)}
+
 ${CATALOG}
+
+${budgetsText()}
 
 Rules:
 - Exactly one scene per beat, in order.
 - On-screen text in ${LANGUAGE_NAME[req.language]}, flawless spelling, max 9 words, complements (never duplicates) the narration. Subtitles already show the narration.
-- Vary compositions: never three equal compositions in a row; prefer kinetic-title or notifications for the hook. Favour interfaces and diagrams over plain titles: a video must not feel like a slideshow.
+- Vary compositions: never three equal compositions in a row; use at least ${Math.min(6, Math.ceil(script.beats.length * 0.6))} different components; prefer a strong visual opener for the hook. Favour interfaces and diagrams over plain titles: a video must not feel like a slideshow.
+- If the concept has a recurring element, express it with the storyboard motif and, where it matters, a canvas scene.
+- Numbers inside items, labels or headlines are only allowed if they are sourced (source field) or obviously illustrative examples (then say so in the label, e.g. "Ejemplo").
 - Numbers on screen only with a verifiable source in "source"; if you are not sure, use another component.
 - Animation intensity requested: ${req.intensity}. Format: ${req.format}.`;
 
     let raw = await this.llm.generate({ label: 'el storyboard', system: DIRECTOR_SYSTEM, user: base, schema: LlmStoryboardSchema });
-    let result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes));
+    let result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes, toMotif(raw.motif)));
     for (let attempt = 0; !result.success && attempt < 2; attempt++) {
       const problems = result.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`).join('\n');
       raw = await this.llm.generate({
@@ -117,12 +168,31 @@ Rules:
         user: `${base}\n\nYour previous storyboard:\n${JSON.stringify(raw, null, 2)}\n\nIt failed validation:\n${problems}\n\nReturn the corrected storyboard.`,
         schema: LlmStoryboardSchema,
       });
-      result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes));
+      result = StoryboardSchema.safeParse(toStoryboard(req, brief, raw.scenes, toMotif(raw.motif)));
     }
     if (!result.success) {
       throw new Error(`Storyboard no válido tras 2 correcciones:\n${result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n')}`);
     }
-    return this.proofread(req, result.data);
+    let sb = result.data;
+    // Control de calidad dentro del bucle: la IA recibe los avisos concretos (texto, ritmo, sincronía, variedad)
+    const before = checkQuality(sb, { format: req.format, language: req.language });
+    const actionable = before.issues.filter((i) => i.level !== 'info' && ['legibility', 'pacing', 'sync', 'variety', 'spelling', 'data'].includes(i.check));
+    this.lastQuality = { before: before.score, after: before.score, rounds: 0 };
+    if (actionable.length) {
+      const fix = await this.llm.generate({
+        label: 'el storyboard (calidad)',
+        system: DIRECTOR_SYSTEM,
+        user: `${base}\n\nYour storyboard:\n${JSON.stringify(raw, null, 2)}\n\nIt is valid, but the quality check found these problems (scene numbers are 1-based):\n${actionable.map((i) => `- ${i.message}`).join('\n')}\n\nReturn the improved storyboard: same beats and order, narration copied EXACTLY (do not change it: the length is calibrated to the requested duration); shorten on-screen text and items, use fewer items or a lighter component where the time is short, and make sure the narration names the items it shows.`,
+        schema: LlmStoryboardSchema,
+      });
+      const candidate = StoryboardSchema.safeParse(toStoryboard(req, brief, fix.scenes, toMotif(fix.motif)));
+      if (candidate.success && candidate.data.scenes.length === sb.scenes.length) {
+        const after = checkQuality(candidate.data, { format: req.format, language: req.language });
+        this.lastQuality = { before: before.score, after: after.score, rounds: 1 };
+        if (after.score >= before.score) sb = candidate.data;
+      }
+    }
+    return this.proofread(req, sb);
   }
 
   async regenerateScene(req: VideoRequest, brief: CreativeBrief, sb: Storyboard, sceneId: string, opts: { mode: 'all' | 'visual'; instruction?: string }): Promise<Storyboard> {
@@ -193,13 +263,14 @@ const ProofSchema = z.object({
 
 const nullIfBlank = (s: string | null) => (s && s.trim() ? s.trim() : null);
 
-export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: LlmScene[]): unknown {
+export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: LlmScene[], motif: Motif | null = null): unknown {
   return {
     version: 1,
     title: brief.title,
     brief: { objective: brief.objective, audience: brief.audience, keyMessage: brief.keyMessage, tone: brief.tone },
     hook: brief.hook,
     style: req.style,
+    motif,
     scenes: scenes.map(
       (s, i): Scene => ({
         id: `s${i + 1}`,
@@ -223,6 +294,9 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
         camera: s.camera,
         transition: i === 0 ? 'cut' : s.transition,
         sfx: s.sfx,
+        layers: s.layers ?? [],
+        cueShift: 0,
+        voiceTake: 0,
       }),
     ),
   };

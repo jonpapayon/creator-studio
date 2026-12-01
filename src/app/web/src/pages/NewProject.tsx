@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api, fmtSize } from '../api';
 
+import { STYLES as DIRECTOR_STYLES } from '../../../../shared/director-styles';
+const DESIGN_STYLES = Object.values(DIRECTOR_STYLES).map((s) => ({ id: s.id, name: s.name }));
 const STYLES = [
   { id: 'editorial', name: 'Editorial', desc: 'Texto grueso blanco, palabras clave en dorado. Recomendado.' },
   { id: 'boxed', name: 'Cajas', desc: 'Cada línea en una caja negra de marca.' },
@@ -20,6 +22,7 @@ export function NewProject() {
   const [script, setScript] = useState('');
   const [style, setStyle] = useState('editorial');
   const [profile, setProfile] = useState('standard');
+  const [brand, setBrand] = useState('jonatan-constantino');
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState<{ file: string; progress: number } | null>(null);
@@ -50,7 +53,7 @@ export function NewProject() {
         uploads.push(r.id);
       }
       setUpload(null);
-      const { id } = await api.create({ name, uploads, inbox: inboxSel, script, style, profile });
+      const { id } = await api.create({ name, uploads, inbox: inboxSel, script, style, profile, brand });
       location.hash = `#/proyecto/${id}`;
     } catch (e) {
       setError((e as Error).message);
@@ -112,6 +115,15 @@ export function NewProject() {
         <textarea value={script} onChange={(e) => setScript(e.target.value)} placeholder="Pega aquí el guion en texto o Markdown. Mejora la precisión de la transcripción." />
         <div><button className="btn ghost" type="button" onClick={() => scriptInput.current?.click()}>Cargar .md / .txt</button></div>
         <input ref={scriptInput} type="file" accept=".md,.txt,text/plain,text/markdown" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setScript(await f.text()); }} />
+      </div>
+
+      <div className="field">
+        <label>Identidad visual</label>
+        <select value={brand} onChange={(e) => setBrand(e.target.value)}>
+          <option value="jonatan-constantino">Marca propia (Jonatan Constantino)</option>
+          {DESIGN_STYLES.map((s) => <option key={s.id} value={`style:${s.id}`}>Sistema de diseño · {s.name}</option>)}
+        </select>
+        <span className="muted">Los gráficos, tarjetas y subtítulos usan los colores y tipografías del estilo elegido (los mismos del AI Video Director).</span>
       </div>
 
       <div className="field">

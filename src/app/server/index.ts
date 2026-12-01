@@ -19,6 +19,7 @@ import { loadMusicLibrary } from '../../modules/audio/music';
 import { isSupportedVideo } from '../../modules/ingestion/probe';
 import { sortTakes } from '../../modules/ingestion/ingest';
 import { enqueue, listJobs, startWorker } from '../../modules/pipeline/queue';
+import { codeIsStale, markCodeLoaded } from '../../shared/code-version';
 import { moveInboxItemToDone, startWatcher } from '../../modules/pipeline/watcher';
 import { createProject, listProjects, loadProject, projectDir, slugify } from '../../modules/projects/store';
 import { handleDirector } from './director-routes';
@@ -66,6 +67,9 @@ function health() {
     faceDetector: fs.existsSync(FACE_DETECT_BIN),
     musicTracks: music.tracks.filter((t) => !t.testOnly).length,
     defaultProfile: ENV.renderProfile,
+    /** El código cambió desde que arrancó el servidor: hay que reiniciarlo. */
+    staleCode: codeIsStale(),
+    queueWorker: worker.active,
   };
 }
 
@@ -125,7 +129,7 @@ const server = http.createServer(async (req, res) => {
       if (parts[1] === 'projects' && !parts[2]) {
         if (req.method === 'GET') return json(res, 200, listProjects().map((p) => ({ id: p.id, name: p.name, status: p.status, createdAt: p.createdAt, error: p.error, result: p.result, stages: p.stages })));
         if (req.method === 'POST') {
-          const body = (await readBody(req)) as { name?: string; uploads?: string[]; inbox?: string[]; script?: string; style?: string; profile?: string; music?: boolean; broll?: boolean };
+          const body = (await readBody(req)) as { name?: string; uploads?: string[]; inbox?: string[]; script?: string; style?: string; profile?: string; music?: boolean; broll?: boolean; brand?: string };
           const files: string[] = [];
           for (const u of body.uploads ?? []) {
             const dir = path.join(UPLOADS, path.basename(u));
@@ -148,6 +152,8 @@ const server = http.createServer(async (req, res) => {
           if (body.profile) settings.output = { profile: body.profile };
           if (body.music === false) settings.audio = { music: false };
           if (body.broll === false) settings.broll = { enabled: false };
+          // Identidad visual: marca propia o el sistema de diseño de un estilo del Director («style:<id>»)
+          if (body.brand && /^(style:[a-z-]+|[a-z0-9-]+)$/.test(body.brand)) settings.brand = body.brand;
           const project = createProject({ name, files: sortTakes(files), scriptPath, settings });
           enqueue(project.id);
           return json(res, 201, { id: project.id });
@@ -210,6 +216,7 @@ bus.onEvent((e) => {
 });
 
 const watchFolder = process.argv.includes('--watch');
+markCodeLoaded();
 const worker = startWorker({ onJobDone: moveInboxItemToDone });
 const watcher = watchFolder ? startWatcher() : null;
 server.listen(ENV.appPort, '127.0.0.1', () => {

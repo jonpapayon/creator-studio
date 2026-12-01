@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { DirectorTimeline } from '../../shared/storyboard';
+import type { CompositionType, DirectorTimeline } from '../../shared/storyboard';
 
 /**
  * Render incremental por segmentos.
@@ -24,7 +24,11 @@ export interface Segment {
 /** Diseños de fondo distintos que alternan por índice de escena (ver Backdrop.tsx). */
 const BACKDROP_VARIANTS = 4;
 
-export function planSegments(t: DirectorTimeline, codeVersion: string, profile: string): Segment[] {
+/**
+ * `codeVersion`: cadena fija (pruebas) o función que da la huella del código de las composiciones que
+ * aparecen en el segmento (render incremental por componente, ver code-deps.ts).
+ */
+export function planSegments(t: DirectorTimeline, codeVersion: string | ((compositions: CompositionType[]) => string), profile: string): Segment[] {
   return t.scenes.map((ts, i) => {
     const from = ts.startFrame;
     const to = (i < t.scenes.length - 1 ? t.scenes[i + 1]!.startFrame : t.durationInFrames) - 1;
@@ -34,9 +38,10 @@ export function planSegments(t: DirectorTimeline, codeVersion: string, profile: 
     const words = t.subtitles
       ? t.words.filter((w) => w.end > startSec - 1.5 && w.start < endSec).map((w) => [w.text, round3(w.start - startSec), round3(w.end - startSec)])
       : [];
+    const used = prev ? [ts.scene.composition, prev.scene.composition] : [ts.scene.composition];
     const payload = {
-      v: 1,
-      codeVersion,
+      v: 2,
+      codeVersion: typeof codeVersion === 'function' ? codeVersion(used) : codeVersion,
       profile,
       frame: [t.format, t.width, t.height, t.fps, t.style, t.intensity, t.language, t.subtitles],
       length: to - from + 1,
@@ -47,6 +52,8 @@ export function planSegments(t: DirectorTimeline, codeVersion: string, profile: 
       variant: i % BACKDROP_VARIANTS,
       prev: prev ? { scene: { ...prev.scene, durationSec: undefined, minDurationSec: undefined }, dur: prev.durationInFrames, overlapOut: prev.overlapOut, image: prev.image, variant: (i - 1) % BACKDROP_VARIANTS } : null,
       words,
+      // El motivo persistente se ve en todos los fotogramas
+      motif: t.motif ?? null,
     };
     const key = crypto.createHash('sha1').update(JSON.stringify(payload)).digest('hex').slice(0, 24);
     return { index: i, sceneId: ts.scene.id, from, to, key };

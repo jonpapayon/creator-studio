@@ -25,6 +25,9 @@ const scene = (over: Omit<Partial<Scene>, 'visual'> & { visual?: Partial<Scene['
   transition: 'cut',
   sfx: 'none',
   inverted: false,
+  layers: [],
+  cueShift: 0,
+  voiceTake: 0,
   ...over,
   visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, ...over.visual },
 });
@@ -33,8 +36,11 @@ describe('VideoRequest', () => {
   it('aplica valores por defecto: 9:16, 30 s, explainer-motion, español', () => {
     expect(req).toMatchObject({ format: '9:16', durationSec: 30, style: 'explainer-motion', language: 'es', music: true, subtitles: true });
   });
-  it('rechaza duraciones no soportadas', () => {
-    expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 20 }).success).toBe(false);
+  it('acepta cualquier duración entera de 10 a 120 s y rechaza el resto', () => {
+    expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 63 }).success).toBe(true);
+    expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 5 }).success).toBe(false);
+    expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 200 }).success).toBe(false);
+    expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 62.5 }).success).toBe(false);
   });
   it('presupuesto de palabras proporcional a la duración', () => {
     const b30 = wordBudget(req);
@@ -71,7 +77,7 @@ describe('Validación del storyboard (Zod)', () => {
   });
   it('toStoryboard numera escenas y fuerza corte en la primera', () => {
     const sb = toStoryboard(req, { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab', hook: 'abc', title: 'T' }, [
-      { narration: 'Hola mundo azul.', onScreenText: 'Mundo azul', composition: 'kinetic-title', emphasis: ' ', items: [], series: [], inverted: false, value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, camera: 'push-in', transition: 'wipe', sfx: 'none' },
+      { narration: 'Hola mundo azul.', onScreenText: 'Mundo azul', composition: 'kinetic-title', emphasis: ' ', items: [], series: [], inverted: false, layers: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, camera: 'push-in', transition: 'wipe', sfx: 'none' },
     ]) as { scenes: Scene[] };
     expect(sb.scenes[0]).toMatchObject({ id: 's1', transition: 'cut', visual: { emphasis: null } });
   });
@@ -373,6 +379,9 @@ describe('Fase 5 — componentes nuevos', () => {
       const inv = invertStyle(st);
       expect(inv.palette.background).not.toBe(st.palette.background);
       expect(contrastRatio(inv.palette.ink, inv.palette.background)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(inv.palette.ink, inv.palette.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(inv.palette.onPrimary, inv.palette.primary)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(inv.palette.muted, inv.palette.background), `${st.id}: etiquetas en negativo`).toBeGreaterThanOrEqual(3);
     }
   });
 });
@@ -581,5 +590,158 @@ describe('Natural Voice Engine', () => {
     const base = buildTimeline({ request: req, storyboard: sb, audio: mk(), images: new Map() }).durationSec;
     const longer = buildTimeline({ request: req, storyboard: sb, audio: mk(0.8, 1), images: new Map() }).durationSec;
     expect(longer).toBeGreaterThan(base + 2.5);
+  });
+});
+
+describe('Protección contra código viejo', () => {
+  it('la huella cambia al modificar un archivo de código y no con la interfaz web', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { codeFingerprint } = await import('../../src/shared/code-version');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-fp-'));
+    fs.mkdirSync(path.join(root, 'src', 'app', 'web'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'a.ts'), 'export const a = 1;');
+    const before = codeFingerprint(root);
+    fs.writeFileSync(path.join(root, 'src', 'app', 'web', 'b.tsx'), 'export const b = 2;');
+    expect(codeFingerprint(root)).toBe(before);
+    fs.writeFileSync(path.join(root, 'src', 'a.ts'), 'export const a = 12345;');
+    expect(codeFingerprint(root)).not.toBe(before);
+  });
+});
+
+describe('Render incremental por componente', () => {
+  it('cada composición tiene su archivo y sus dependencias se leen de los import', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { COMPONENT_FILES, dependencyClosure } = await import('../../src/modules/director/code-deps');
+    const { COMPOSITIONS } = await import('../../src/shared/storyboard');
+    const dir = path.resolve('src/remotion/director');
+    for (const c of COMPOSITIONS) expect(fs.existsSync(path.join(dir, COMPONENT_FILES[c]))).toBe(true);
+    const deps = dependencyClosure([path.join(dir, COMPONENT_FILES['data-scatter'])]).map((f) => path.basename(f));
+    expect(deps).toEqual(expect.arrayContaining(['DataScatter.tsx', 'InfoCards.tsx', 'kit.tsx', 'cues.ts', 'icons.tsx']));
+    expect(deps).not.toContain('Chat.tsx');
+  });
+  it('la huella depende de las composiciones usadas', async () => {
+    const { codeVersionFor } = await import('../../src/modules/director/code-deps');
+    expect(codeVersionFor(['chat'])).toBe(codeVersionFor(['chat']));
+    expect(codeVersionFor(['chat'])).not.toBe(codeVersionFor(['funnel']));
+    expect(codeVersionFor(['chat', 'funnel'])).toBe(codeVersionFor(['funnel', 'chat']));
+  });
+  it('planSegments usa la huella de la escena y de la anterior si entra con transición', () => {
+    const sb = StoryboardSchema.parse({
+      version: 1,
+      title: 'T',
+      brief: { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab' },
+      hook: 'abc',
+      style: 'explainer-motion',
+      scenes: [scene({ id: 's1' }), scene({ id: 's2', composition: 'checklist', transition: 'cut', visual: { items: ['a', 'b'] } }), scene({ id: 's3', transition: 'wipe' })],
+    });
+    const audio = sb.scenes.map((s) => ({ sceneId: s.id, samples: new Float32Array(10), durationSec: 2, words: [] }));
+    const { timeline } = buildTimeline({ request: req, storyboard: sb, audio, images: new Map() });
+    const asked: string[][] = [];
+    planSegments(timeline, (c) => (asked.push(c), c.join('+')), 'standard');
+    expect(asked).toEqual([['kinetic-title'], ['checklist'], ['kinetic-title', 'checklist']]);
+  });
+});
+
+describe('Fase 1 — inteligencia creativa', () => {
+  const llmScene = (o: Record<string, unknown>) => ({ narration: 'Una frase de prueba con suficientes palabras para la escena.', onScreenText: 'Titular breve', composition: 'kinetic-title', emphasis: null, items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, inverted: false, camera: 'none', transition: 'cut', sfx: 'none', ...o });
+  const brief = { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab', hook: 'abc', title: 'T' };
+  const script = { beats: [1, 2, 3].map(() => ({ narration: 'Una frase de prueba con suficientes palabras para la escena.', purpose: 'explanation' as const })) };
+
+  it('el storyboard pasa por el control de calidad y la IA corrige los avisos (se queda con la versión mejor)', async () => {
+    const { LLMStoryboardGenerator } = await import('../../src/modules/director/creative/storyboard');
+    const labels: string[] = [];
+    const prompts: string[] = [];
+    const bad = [llmScene({}), llmScene({ composition: 'checklist', onScreenText: 'Un titular larguísimo con demasiadas palabras', items: ['Texto largo número uno', 'Texto largo número dos', 'Texto largo número tres', 'Texto largo número cuatro'] }), llmScene({ composition: 'process', items: ['a', 'b'] })];
+    const good = [llmScene({}), llmScene({ composition: 'checklist', items: ['Una', 'Dos'] }), llmScene({ composition: 'process', items: ['a', 'b'] })];
+    const llm = {
+      name: 'stub',
+      generate: async (o: { label: string; user: string }) => {
+        labels.push(o.label);
+        prompts.push(o.user);
+        if (o.label.startsWith('el storyboard') && !o.label.includes('calidad')) return { scenes: bad };
+        if (o.label === 'el storyboard (calidad)') return { scenes: good };
+        // corrección ortográfica: devuelve los textos sin cambios
+        return { scenes: good.map((s) => ({ narration: s.narration, onScreenText: s.onScreenText, emphasis: null, items: s.items, label: null })) };
+      },
+    };
+    const gen = new LLMStoryboardGenerator(llm as never);
+    const sb = await gen.storyboard({ ...req, durationSec: 15 }, brief, script);
+    expect(labels).toContain('el storyboard (calidad)');
+    expect(prompts.find((p, i) => labels[i] === 'el storyboard (calidad)')).toContain('quality check found');
+    expect(sb.scenes[1]!.visual.items).toEqual(['Una', 'Dos']);
+    expect(gen.lastQuality!.after).toBeGreaterThanOrEqual(gen.lastQuality!.before);
+    expect(prompts[0]).toContain('Timing and text budgets');
+  });
+  it('el concepto filtra componentes desconocidos, acota la recomendación y se inyecta en las etapas', async () => {
+    const { LLMConceptDirector, conceptBrief } = await import('../../src/modules/director/creative/concept');
+    const c = { title: 'Memoria', metaphor: 'El negocio como un cerebro que olvida', visualMotif: 'Una red de puntos que se conecta', arc: 'olvido → revelación → sistema', signatureComponents: ['data-scatter', 'inventado', 'query'], rhythm: 'oscuro al giro', why: 'cercano' };
+    const llm = { name: 'stub', generate: async () => ({ concepts: [c, { ...c, title: 'Otro' }], recommended: 7 }) };
+    const r = await new LLMConceptDirector(llm as never).propose(req);
+    expect(r.recommended).toBe(1);
+    expect(r.concepts[0]!.signatureComponents).toEqual(['data-scatter', 'query']);
+    expect(conceptBrief(r.concepts[0]!)).toContain('El negocio como un cerebro que olvida');
+    expect(conceptBrief(null)).toBe('');
+    expect(VideoRequestSchema.parse({ prompt: 'una idea suficiente', concept: r.concepts[0] }).concept?.title).toBe('Memoria');
+  });
+  it('el validador avisa de cifras sin fuente y de poca diversidad', async () => {
+    const { checkQuality } = await import('../../src/shared/quality');
+    const sb = StoryboardSchema.parse({
+      version: 1,
+      title: 'T',
+      brief: { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab' },
+      hook: 'abc',
+      style: 'explainer-motion',
+      scenes: [
+        scene({ id: 's1' }),
+        scene({ id: 's2', composition: 'checklist', visual: { items: ['Ahorra 40%', 'Gana más'] } }),
+        scene({ id: 's3' }),
+        scene({ id: 's4', composition: 'checklist', visual: { items: ['a', 'b'] } }),
+        scene({ id: 's5' }),
+      ],
+    });
+    const text = checkQuality(sb, { format: '9:16', language: 'es' }).issues.map((i) => i.message).join('\n');
+    expect(text).toContain('cifra sin fuente («Ahorra 40%»)');
+    expect(text).toContain('componentes distintos');
+  });
+});
+
+describe('Fase 4 — sistema de diseño común', () => {
+  it('cada estilo del Director produce una marca válida para el Smart Video Editor', async () => {
+    const fs = await import('node:fs');
+    const { brandFromStyle, loadBrand } = await import('../../src/shared/brand-loader');
+    const { BrandSchema } = await import('../../src/shared/brand');
+    const { STYLES } = await import('../../src/shared/director-styles');
+    const { contrastRatio } = await import('../../src/shared/quality');
+    for (const id of Object.keys(STYLES)) {
+      const b = BrandSchema.parse(brandFromStyle(id));
+      expect(contrastRatio(b.colors.black, b.colors.ivory)).toBeGreaterThanOrEqual(4.5);
+      expect(b.fonts.display.files.length).toBeGreaterThan(0);
+      for (const f of [...b.fonts.display.files, ...b.fonts.text.files]) expect(fs.existsSync(`public/${f.file}`)).toBe(true);
+    }
+    const signal = loadBrand('style:brutalist-signal');
+    expect(signal.colors.gold).toBe(STYLES['brutalist-signal'].palette.primary);
+    expect(signal.name).toBe('JONATAN CONSTANTINO');
+    expect(() => loadBrand('style:no-existe')).toThrow();
+  });
+});
+
+describe('Fase 4 — sonido que sigue la estructura', () => {
+  it('cambios del motivo y giros a escenas oscuras se reflejan en la música', async () => {
+    const { motifChangeTimes } = await import('../../src/modules/director/renderer');
+    const { synthMusic } = await import('../../src/modules/director/music-synth');
+    const { STYLES } = await import('../../src/shared/director-styles');
+    const tl = { fps: 30, motif: { kind: 'counter', position: 'top-right', hideIn: [], states: { s1: 'DÍA 1', s3: 'DÍA 1', s4: 'DÍA 2' } }, scenes: [0, 60, 120, 180].map((f, i) => ({ startFrame: f, scene: { id: `s${i + 1}` } })) } as unknown as import('../../src/shared/storyboard').DirectorTimeline;
+    expect(motifChangeTimes(tl)).toEqual([6]);
+    const base = { durationSec: 8, sampleRate: 16000, sound: STYLES['brutalist-signal'].sound, sceneStarts: [0, 2, 4, 6] };
+    const flat = synthMusic({ ...base, inverted: [false, false, false, false] });
+    const turn = synthMusic({ ...base, inverted: [false, false, true, false], motifChanges: [6] });
+    // Energía justo antes del giro (3,2–4 s): la subida la aumenta
+    const energy = (x: Float32Array, a: number, b: number) => { let e = 0; for (let i = a * 16000; i < b * 16000; i++) e += x[i]! * x[i]!; return e; };
+    // Relativa a un tramo de referencia (la música se normaliza por pico): antes del giro hay más energía
+    const rel = (x: Float32Array) => energy(x, 3.2, 4) / energy(x, 1, 1.8);
+    expect(rel(turn[0]!)).toBeGreaterThan(rel(flat[0]!) * 1.2);
   });
 });

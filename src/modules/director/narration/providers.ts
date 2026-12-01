@@ -164,9 +164,11 @@ export class PiperProvider implements NarrationProvider {
       for (const piece of splitInner(seg)) {
         const lengthScale = round3(1 / (ctx.speed * seg.rate));
         // Más ruido de generación = más variación de entonación y duración (sin pasarse: a partir de ~0.8 se degrada)
-        const noise = round3(0.45 + 0.3 * ex);
-        const noiseW = round3(0.55 + 0.35 * ex);
-        const key = hash(['piper2', id, piece.text, lengthScale, noise, noiseW]);
+        // Cada toma varía ligeramente el ruido de generación: otra interpretación del mismo texto
+        const tk = seg.take ?? 0;
+        const noise = round3(0.45 + 0.3 * ex + (tk ? ((tk % 5) - 2) * 0.03 : 0));
+        const noiseW = round3(0.55 + 0.35 * ex + (tk ? ((tk % 3) - 1) * 0.05 : 0));
+        const key = hash(['piper2', id, piece.text, lengthScale, noise, noiseW, tk]);
         const x = await cached(key, 'wav', async (out) => {
           const txt = `${out}.txt`;
           fs.writeFileSync(txt, piece.text);
@@ -294,8 +296,9 @@ export class ChatterboxProvider implements NarrationProvider {
     const cfg = 0.5;
     const ref = CBX_REFS[ctx.voice]!;
     const text = seg.text.replace(/…/g, '...');
-    const key = hash(['cbx2', ctx.voice, ref.file, text, exaggeration, cfg, 0.8, 7, CBX_FLOW_STEPS]);
-    return { id: key, text, exaggeration, cfg_weight: cfg, temperature: 0.8, seed: 7, ref: path.join(VOICE_REFS, ref.file) };
+    const seed = 7 + (seg.take ?? 0) * 101;
+    const key = hash(['cbx2', ctx.voice, ref.file, text, exaggeration, cfg, 0.8, seed, CBX_FLOW_STEPS]);
+    return { id: key, text, exaggeration, cfg_weight: cfg, temperature: 0.8, seed, ref: path.join(VOICE_REFS, ref.file) };
   }
 
   async prefetch(segments: NarrationSegment[], ctx: RenderContext): Promise<void> {
@@ -401,7 +404,7 @@ export class AzureProvider implements NarrationProvider {
     const c = this.creds();
     if (!c) throw new Error('Azure no está configurado (AZURE_SPEECH_KEY, AZURE_SPEECH_REGION)');
     const body = AzureProvider.ssml(segments, ctx.voice, ctx.speed, ctx.style.expressiveness);
-    const x = await cached(hash(['azure1', body]), 'wav', async (out) => {
+    const x = await cached(hash(['azure1', body, segments[0]?.take ?? 0]), 'wav', async (out) => {
       const res = await fetch(`https://${c.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
         method: 'POST',
         headers: { 'Ocp-Apim-Subscription-Key': c.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'riff-48khz-16bit-mono-pcm', 'User-Agent': 'creator-studio' },
@@ -468,7 +471,7 @@ export class OpenAIProvider implements NarrationProvider {
     for (const seg of segments) {
       const instructions = `${persona}\n${seg.instruction}`;
       const speed = round3(Math.max(0.25, Math.min(4, ctx.speed * seg.rate)));
-      const x = await cached(hash(['openai1', voice, seg.text, instructions, speed]), 'wav', async (out) => {
+      const x = await cached(hash(['openai1', voice, seg.text, instructions, speed, seg.take ?? 0]), 'wav', async (out) => {
         const res = await fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },

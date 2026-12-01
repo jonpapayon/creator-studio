@@ -26,10 +26,32 @@ export type StyleId = z.infer<typeof StyleIdSchema>;
 export const IntensitySchema = z.enum(['low', 'medium', 'high']);
 export type Intensity = z.infer<typeof IntensitySchema>;
 
+/**
+ * Concepto creativo del video (etapa previa al guion): la idea visual que da unidad a todas las escenas.
+ * Lo propone el Concept Director (2–3 opciones) y lo elige el usuario o, en automático, la recomendada.
+ */
+export const ConceptSchema = z.object({
+  title: z.string().min(2).max(80),
+  /** Metáfora central que explica la idea (p. ej. «el negocio como un cerebro que olvida»). */
+  metaphor: z.string().min(3).max(300),
+  /** Motivo visual recurrente que atraviesa el video (forma, objeto, interfaz, gesto). */
+  visualMotif: z.string().min(3).max(300),
+  /** Arco narrativo en pocas palabras (p. ej. «problema invisible → revelación → sistema → pregunta final»). */
+  arc: z.string().min(3).max(300),
+  /** Componentes que encarnan la metáfora (de la biblioteca), en orden de importancia. */
+  signatureComponents: z.array(z.string()).max(5).default([]),
+  /** Plan de escenas en negativo (ritmo claro/oscuro). */
+  rhythm: z.string().max(200).default(''),
+  /** Por qué funciona para este público (para que el usuario elija con criterio). */
+  why: z.string().max(300).default(''),
+});
+export type Concept = z.infer<typeof ConceptSchema>;
+
 export const VideoRequestSchema = z.object({
   prompt: z.string().trim().min(8, 'Describe la idea con al menos una frase.').max(8000),
   format: FormatSchema.default('9:16'),
-  durationSec: z.union([z.literal(15), z.literal(30), z.literal(45), z.literal(60)]).default(30),
+  /** Duración objetivo (s). Cualquier valor de 10 a 120; la interfaz ofrece 15/30/45/60 como atajos. */
+  durationSec: z.number().int('La duración va en segundos enteros').min(10, 'Mínimo 10 s').max(120, 'Máximo 120 s').default(30),
   style: StyleIdSchema.default('explainer-motion'),
   language: z.enum(['es', 'en']).default('es'),
   /** Voz del proveedor TTS (null = la predeterminada del idioma). */
@@ -63,6 +85,8 @@ export const VideoRequestSchema = z.object({
   subtitles: z.boolean().default(true),
   /** El prompt trae el guion: la narración se usa palabra por palabra (no se reescribe). */
   verbatim: z.boolean().default(false),
+  /** Concepto elegido por el usuario; null = el Director propone y usa el recomendado. */
+  concept: ConceptSchema.nullable().default(null),
 });
 export type VideoRequest = z.infer<typeof VideoRequestSchema>;
 export type VideoRequestInput = z.input<typeof VideoRequestSchema>;
@@ -93,6 +117,7 @@ export const COMPOSITIONS = [
   'data-converge',
   'query',
   'statement-close',
+  'canvas',
 ] as const;
 export const CompositionSchema = z.enum(COMPOSITIONS);
 
@@ -119,10 +144,11 @@ export const COMPOSITION_LABELS: Record<(typeof COMPOSITIONS)[number], string> =
   'data-converge': 'Datos que se conectan',
   query: 'Consulta al negocio (interfaz)',
   'statement-close': 'Cierre con frase final',
+  canvas: 'Composición libre (capas)',
 };
 export type CompositionType = z.infer<typeof CompositionSchema>;
 
-export const TransitionSchema = z.enum(['cut', 'fade', 'slide-up', 'wipe', 'zoom']);
+export const TransitionSchema = z.enum(['cut', 'fade', 'slide-up', 'wipe', 'zoom', 'iris', 'push', 'bars']);
 export type TransitionType = z.infer<typeof TransitionSchema>;
 export const CameraSchema = z.enum(['none', 'push-in', 'drift']);
 export const SfxSchema = z.enum(['none', 'whoosh', 'pop', 'tick', 'notify', 'click', 'impact', 'rise']);
@@ -152,6 +178,60 @@ export const ITEM_RULES: Partial<Record<CompositionType, { min: number; max: num
 
 /** Visualizaciones de la interfaz de consulta (query): el modo va en visual.label. */
 export const QUERY_MODES = ['intro', 'bars', 'list', 'heatmap', 'segments'] as const;
+
+/* ------------------------------------------------------------------ */
+/* Capas: piezas básicas animables para composiciones libres            */
+/* ------------------------------------------------------------------ */
+
+export const LAYER_TYPES = ['text', 'shape', 'icon', 'counter', 'connector', 'badge', 'card', 'particles', 'bar', 'image'] as const;
+export const LayerAnimSchema = z.enum(['fade', 'rise', 'pop', 'draw', 'wipe', 'type', 'mask', 'none']);
+
+/**
+ * Una capa de una escena: caja en fracciones (0–1) del área libre de la escena (bajo el titular),
+ * contenido según el tipo y momento de entrada atado a la voz (word) o a un instante (sec).
+ * Todas las cifras de las capas son ilustrativas salvo que la escena traiga fuente.
+ */
+export const LayerSchema = z.object({
+  type: z.enum(LAYER_TYPES),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().min(0.02).max(1),
+  h: z.number().min(0.01).max(1),
+  /** Texto (text, badge, card: título), etiqueta (counter, bar), icono (icon) o búsqueda en inglés (image). */
+  text: z.string().max(80).default(''),
+  /** Segunda línea (card), sufijo (counter) o forma (shape: rect, circle, ring, line, arrow). */
+  detail: z.string().max(80).default(''),
+  /** Valor numérico (counter: cifra final; bar: 0–100; particles: densidad 0–100). */
+  value: z.number().nullable().default(null),
+  /** Rol de color del estilo. */
+  tone: z.enum(['ink', 'primary', 'accent', 'muted', 'surface']).default('ink'),
+  /** Tamaño tipográfico relativo (text): s, m, l, xl. */
+  size: z.enum(['s', 'm', 'l', 'xl']).default('m'),
+  /** Conector: índices de las capas que une (desde/hasta). */
+  from: z.number().int().nullable().default(null),
+  to: z.number().int().nullable().default(null),
+  enter: z.object({ anim: LayerAnimSchema.default('fade'), word: z.string().max(40).nullable().default(null), sec: z.number().min(0).max(30).nullable().default(null) }).default({ anim: 'fade', word: null, sec: null }),
+  /** Salida opcional (s desde el inicio de la escena). */
+  exitSec: z.number().min(0).max(30).nullable().default(null),
+  /** Movimiento continuo sutil mientras está en pantalla. */
+  loop: z.enum(['none', 'float', 'pulse', 'spin', 'drift']).default('none'),
+  sfx: z.enum(['none', 'pop', 'tick', 'click', 'notify', 'whoosh']).default('none'),
+});
+export type Layer = z.infer<typeof LayerSchema>;
+
+/**
+ * Motivo persistente del concepto: un elemento que atraviesa todo el video en la franja superior
+ * (contador, reloj, etiqueta, línea de progreso, puntos) y cambia de estado por escena.
+ */
+export const MotifSchema = z.object({
+  kind: z.enum(['counter', 'clock', 'tag', 'progress', 'dots']),
+  /** Estado por escena (id → texto/valor). Escenas sin entrada heredan el anterior. */
+  states: z.record(z.string(), z.string().max(24)).default({}),
+  position: z.enum(['top-right', 'top-left']).default('top-right'),
+  /** Escenas donde el motivo se oculta (p. ej. el cierre). */
+  hideIn: z.array(z.string()).default([]),
+});
+export type Motif = z.infer<typeof MotifSchema>;
 
 export const VisualSchema = z.object({
   /** Palabra o expresión del texto en pantalla que se destaca (debe aparecer en él). */
@@ -188,6 +268,12 @@ export const SceneSchema = z
     composition: CompositionSchema,
     /** Escena en negativo (fondo oscuro): da ritmo y marca cambios de sección. */
     inverted: z.boolean().default(false),
+    /** Capas adicionales (canvas: la composición entera; resto: superpuestas en la franja libre). */
+    layers: z.array(LayerSchema).max(14).default([]),
+    /** Ajuste fino de las apariciones del componente (s, ± respecto a la voz). */
+    cueShift: z.number().min(-2).max(2).default(0),
+    /** Toma de voz (cambia la variación de la síntesis de esta escena). */
+    voiceTake: z.number().int().min(0).max(20).default(0),
     visual: VisualSchema,
     camera: CameraSchema,
     transition: TransitionSchema,
@@ -222,6 +308,12 @@ export const SceneSchema = z
     if (s.composition === 'statement-close' && !v.label) issue('statement-close requiere label (nombre de la marca)', ['visual', 'label']);
     if (s.composition === 'query' && !(QUERY_MODES as readonly string[]).includes(v.label ?? '')) issue(`query requiere label con el modo: ${QUERY_MODES.join(', ')}`, ['visual', 'label']);
     if (s.composition === 'photo-focus' && !v.assetQuery) issue('photo-focus requiere assetQuery', ['visual', 'assetQuery']);
+    if (s.composition === 'canvas' && s.layers.length < 2) issue('canvas requiere al menos 2 capas', ['layers']);
+    s.layers.forEach((l, k) => {
+      if (l.x + l.w > 1.001 || l.y + l.h > 1.001) issue(`La capa ${k + 1} se sale del área (x+w y y+h deben ser ≤ 1)`, ['layers', k]);
+      if (l.type === 'connector' && (l.from === null || l.to === null || l.from >= s.layers.length || l.to >= s.layers.length)) issue(`El conector ${k + 1} necesita from/to válidos`, ['layers', k]);
+      if (['text', 'badge', 'card', 'icon'].includes(l.type) && !l.text.trim()) issue(`La capa ${k + 1} (${l.type}) necesita text`, ['layers', k]);
+    });
   });
 export type Scene = z.infer<typeof SceneSchema>;
 
@@ -240,6 +332,8 @@ export const StoryboardSchema = z
     brief: BriefSchema,
     hook: z.string().min(3),
     style: StyleIdSchema,
+    /** Motivo persistente del concepto (opcional). */
+    motif: MotifSchema.nullable().default(null),
     scenes: z.array(SceneSchema).min(3).max(14),
   })
   .superRefine((sb, ctx) => {
@@ -294,4 +388,6 @@ export interface DirectorTimeline {
   /** Palabras con tiempos sobre la línea de tiempo final (subtítulos). */
   words: TimedWord[];
   subtitles: boolean;
+  /** Motivo persistente del concepto. */
+  motif?: Motif | null;
 }

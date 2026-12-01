@@ -89,7 +89,7 @@ export async function resolveAssets(params: {
   /** Recursos ya resueltos en ejecuciones anteriores: se reutilizan si la búsqueda no cambió. */
   previous?: SceneAsset[];
 }): Promise<SceneAsset[]> {
-  const all = params.scenes.filter((s) => (s.composition === 'photo-focus' || s.composition === 'collage') && s.visual.assetQuery);
+  const all = params.scenes.filter((s) => (s.composition === 'photo-focus' || s.composition === 'collage' || s.composition === 'canvas') && s.visual.assetQuery);
   const reused: SceneAsset[] = [];
   const wanted = all.filter((s) => {
     const prev = params.previous?.find((a) => a.sceneId === s.id && a.query === s.visual.assetQuery && fs.existsSync(path.join(params.projectDir, a.file)));

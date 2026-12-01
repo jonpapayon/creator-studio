@@ -3,6 +3,7 @@ import type { VideoRequest } from '../../../shared/storyboard';
 import type { CreativeLLM } from '../llm';
 import { countWords, LANGUAGE_NAME, sceneCountFor, wordBudget } from './budget';
 import { DIRECTOR_SYSTEM, type CreativeBrief } from './director';
+import { conceptBrief } from './concept';
 
 /** Etapa 2 — Script Generator: narración dividida en beats (uno por escena). */
 export const ScriptSchema = z.object({
@@ -30,7 +31,9 @@ export class LLMScriptGenerator implements ScriptGenerator {
     const base = `Creative brief:
 ${JSON.stringify(brief, null, 2)}
 
-Write the narration script.
+${conceptBrief(req.concept)}
+
+Write the narration script.${req.concept ? ' Follow the concept arc; let the metaphor shape the wording without explaining it heavy-handedly.' : ''}
 - Language: ${LANGUAGE_NAME[req.language]}. Flawless spelling and punctuation; it will be read by a TTS voice, so write numbers as they should be spoken only when ambiguous, avoid abbreviations, parentheses and symbols.
 - Between ${n.min} and ${n.max} beats. Each beat becomes one visual scene, so each beat carries exactly one idea.
 - Total narration: ${Math.round(budget * 0.92)}–${budget} words. This is a hard limit: the video lasts ${req.durationSec} s.

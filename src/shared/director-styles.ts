@@ -109,7 +109,7 @@ export const STYLES: Record<StyleId, StyleSystem> = {
     image: { frame: 'card', filter: 'none' },
     captions: 'pill',
     backdrop: 'shapes',
-    transitions: ['slide-up', 'wipe', 'fade', 'cut', 'zoom'],
+    transitions: ['slide-up', 'wipe', 'fade', 'cut', 'zoom', 'iris', 'push'],
     transitionFrames: 9,
     preferred: order(['kinetic-title', 'process', 'counter', 'checklist', 'flow', 'chat', 'bar-chart', 'split-screen', 'photo-focus', 'progress']),
     sound: { bpm: 104, root: 62, mode: 'major', kit: 'pluck', moods: ['alegre', 'optimista', 'upbeat', 'happy', 'corporativo'] },
@@ -142,7 +142,7 @@ Transitions: slide-up is the default; wipe to mark a change of section; fade onl
     image: { frame: 'hard', filter: 'grayscale(1) contrast(1.35) brightness(1.02)' },
     captions: 'block',
     backdrop: 'grid',
-    transitions: ['cut', 'wipe', 'slide-up'],
+    transitions: ['cut', 'wipe', 'slide-up', 'bars', 'push'],
     transitionFrames: 6,
     preferred: order(['kinetic-title', 'counter', 'split-screen', 'checklist', 'notifications', 'process', 'funnel', 'collage', 'progress', 'photo-focus']),
     sound: { bpm: 118, root: 57, mode: 'minor', kit: 'pulse', moods: ['energia', 'energético', 'electronica', 'minimal', 'urbano'] },
@@ -177,7 +177,7 @@ Transitions: cut is the default; wipe to change section; slide-up at most once. 
     image: { frame: 'hard', filter: 'grayscale(1) contrast(1.3) brightness(1.04)' },
     captions: 'block',
     backdrop: 'grid',
-    transitions: ['cut', 'wipe', 'slide-up'],
+    transitions: ['cut', 'wipe', 'slide-up', 'bars', 'push'],
     transitionFrames: 6,
     preferred: order(['kinetic-title', 'notifications', 'chat', 'funnel', 'split-screen', 'flow', 'calendar', 'counter', 'checklist', 'end-card']),
     sound: { bpm: 120, root: 57, mode: 'minor', kit: 'pulse', moods: ['energia', 'energético', 'electronica', 'minimal', 'urbano'] },
@@ -209,7 +209,7 @@ Transitions: cut is the default; wipe to change section; slide-up at most once. 
     image: { frame: 'hud', filter: 'grayscale(0.55) contrast(1.15) brightness(0.85)' },
     captions: 'terminal',
     backdrop: 'tech',
-    transitions: ['wipe', 'cut', 'fade'],
+    transitions: ['wipe', 'cut', 'fade', 'bars'],
     transitionFrames: 8,
     preferred: order(['process', 'flow', 'counter', 'bar-chart', 'progress', 'timeline', 'kinetic-title', 'chat', 'checklist', 'photo-focus']),
     sound: { bpm: 112, root: 55, mode: 'dorian', kit: 'grid', moods: ['tecnologia', 'tech', 'electronica', 'futurista', 'digital'] },
@@ -242,7 +242,7 @@ Transitions: wipe is the default (a scanning wipe); cut for quick data updates; 
     image: { frame: 'bleed', filter: 'saturate(0.82) contrast(1.06) sepia(0.12)' },
     captions: 'lower',
     backdrop: 'film',
-    transitions: ['fade', 'cut'],
+    transitions: ['fade', 'cut', 'iris'],
     transitionFrames: 14,
     preferred: order(['photo-focus', 'kinetic-title', 'timeline', 'counter', 'collage', 'progress', 'process', 'checklist']),
     sound: { bpm: 72, root: 50, mode: 'minor', kit: 'ambient', moods: ['calma', 'emotivo', 'cinematic', 'cinematográfico', 'documental'] },
@@ -251,6 +251,8 @@ Hierarchy: the photograph is the protagonist; on-screen text is a sober caption-
 Rhythm: unhurried; long fades, slow drift, scenes breathe. Numbers appear as quiet, sourced facts.
 Images: natural, slightly warm and desaturated, edge to edge with a dark gradient behind the text.
 Transitions: fade is the default; cut for a deliberate change of place or time. No slides, wipes or zooms.`,
+    // Negativo: papel cálido claro con tinta oscura; el dorado se oscurece para mantener el contraste
+    inverted: { background: '#F2ECE0', surface: '#E8DFCF', ink: '#17130E', muted: '#6B604F', primary: '#8A5A16', accent: '#8A5A16', secondary: '#9A4630', onPrimary: '#F2ECE0' },
   },
 };
 

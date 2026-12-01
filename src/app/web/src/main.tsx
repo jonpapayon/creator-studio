@@ -4,6 +4,7 @@ import './styles.css';
 import { Dashboard } from './pages/Dashboard';
 import { Director } from './pages/Director';
 import { VoiceStudio } from './pages/VoiceStudio';
+import { api } from './api';
 import { DirectorProject } from './pages/DirectorProject';
 import { NewProject } from './pages/NewProject';
 import { ProjectView } from './pages/ProjectView';
@@ -19,8 +20,21 @@ function useRoute(): string[] {
   return hash.replace(/^#\/?/, '').split('/').filter(Boolean);
 }
 
+/** Avisa si el servidor sigue ejecutando una versión anterior del código (hay que reiniciarlo). */
+function useStaleCode(): boolean {
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    const check = () => api.health().then((h) => setStale(Boolean(h.staleCode))).catch(() => {});
+    check();
+    const t = setInterval(check, 20000);
+    return () => clearInterval(t);
+  }, []);
+  return stale;
+}
+
 function App() {
   const route = useRoute();
+  const stale = useStaleCode();
   let page: React.ReactNode = <Dashboard />;
   if (route[0] === 'nuevo') page = <NewProject />;
   if (route[0] === 'proyecto' && route[1]) page = <ProjectView id={route[1]} />;
@@ -39,6 +53,11 @@ function App() {
           <a className={`btn ${route[0] === 'director' ? 'ghost' : ''}`} href="#/nuevo">+ Nuevo proyecto</a>
         </nav>
       </header>
+      {stale && (
+        <div className="warn" style={{ marginBottom: 16 }}>
+          ⚠ Creator Studio se actualizó mientras la app estaba abierta. La cola está en pausa para no procesar con la versión anterior: reinicia la app (Ctrl+C y <code>npm run app</code>).
+        </div>
+      )}
       {page}
     </div>
   );

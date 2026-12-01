@@ -41,6 +41,8 @@ export interface NarrationSegment {
   energy: number;
   /** Dirección de interpretación en español (para motores con instrucciones y para la interfaz). */
   instruction: string;
+  /** Toma de voz de la escena (0 = primera): cambia la variación de la síntesis. */
+  take: number;
 }
 
 export const ROLE_LABELS: Record<SegmentRole, string> = {
@@ -82,7 +84,7 @@ const TRANSITION_OPENERS = /^(y el problema|el problema|pero|sin embargo|en camb
 const KEY_MARKERS = /\b(\d+([.,]\d+)?\s?%?|nunca|siempre|todos los días|ni siquiera|la clave|lo importante|la oportunidad|el secreto|no siempre)\b/i;
 
 export interface AnalyzeInput {
-  scenes: Array<{ id: string; narration: string; onScreenText?: string; emphasis?: string | null }>;
+  scenes: Array<{ id: string; narration: string; onScreenText?: string; emphasis?: string | null; voiceTake?: number }>;
   style?: VoiceStyle;
   language?: 'es' | 'en';
 }
@@ -92,11 +94,11 @@ export function analyzeNarration(input: AnalyzeInput): NarrationSegment[] {
   const style = input.style ?? DEFAULT_VOICE_STYLE;
   const ex = clamp01(style.expressiveness);
   const pauseK = style.pauses === 'tight' ? 0.7 : style.pauses === 'relaxed' ? 1.35 : 1;
-  const flat: Array<{ sceneId: string; text: string; sceneEnd: boolean; hint: Set<string> }> = [];
+  const flat: Array<{ sceneId: string; text: string; sceneEnd: boolean; hint: Set<string>; take: number }> = [];
   for (const sc of input.scenes) {
     const hint = new Set([...(sc.emphasis ?? '').split(/\s+/), ...(sc.onScreenText ?? '').split(/\s+/)].map(norm).filter((w) => w.length >= 4 && !STOP.has(w)));
     const ss = sentencesOf(sc.narration);
-    ss.forEach((t, k) => flat.push({ sceneId: sc.id, text: t, sceneEnd: k === ss.length - 1, hint }));
+    ss.forEach((t, k) => flat.push({ sceneId: sc.id, text: t, sceneEnd: k === ss.length - 1, hint, take: sc.voiceTake ?? 0 }));
   }
   const n = flat.length;
   return flat.map((f, i): NarrationSegment => {
@@ -159,6 +161,7 @@ export function analyzeNarration(input: AnalyzeInput): NarrationSegment[] {
       rate,
       energy,
       instruction: instructionFor(role, emphasis, ex, style.intensity),
+      take: f.take,
     };
   });
 }

@@ -16,6 +16,8 @@ export interface SynthOptions {
   sceneStarts: number[];
   /** Escenas en negativo (índices): sección «solución» con más energía. */
   inverted: boolean[];
+  /** Instantes (s) en que cambia el motivo persistente: toque tonal corto. */
+  motifChanges?: number[];
   seed?: number;
 }
 
@@ -196,6 +198,41 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
         return (Math.sin(2 * Math.PI * f * x) + 0.25 * Math.sin(4 * Math.PI * f * x)) * Math.exp(-x * 1.6) * Math.min(1, i / 200);
       }, 0.12, k % 2 ? 0.3 : -0.3);
     }
+  }
+
+  /* --------------- estructura: subida antes de cada giro (escena oscura) y caída --------------- */
+  const turns = o.sceneStarts.filter((t, i) => i > 0 && o.inverted[i] && !o.inverted[i - 1] && t > 1.5 && t < outroAt);
+  for (const t of turns) {
+    const len = Math.round(Math.min(1.4, t - 0.2) * fs);
+    let lp = 0;
+    // Ruido que se abre y sube hasta el corte; se detiene justo en el giro
+    drum(t - len / fs, len, (i) => {
+      const x = i / len;
+      lp += (0.02 + 0.4 * x * x) * (rnd() - lp);
+      return lp * x * x * 2.2;
+    }, 0.9);
+    if (drums) {
+      // Caída: golpe grave en el giro
+      let ph = 0;
+      drum(t, Math.round(0.6 * fs), (i) => {
+        const x = i / fs;
+        ph += (2 * Math.PI * (40 + 90 * Math.exp(-x * 20))) / fs;
+        return Math.sin(ph) * Math.exp(-x * 5);
+      }, 0.7);
+    }
+  }
+
+  /* ------------------------- toque tonal en los cambios del motivo ------------------------- */
+  for (const t of o.motifChanges ?? []) {
+    if (t <= 0.2 || t >= o.durationSec - 0.3) continue;
+    const chord = chordAt(t);
+    [chord[2]! + 24, chord[0]! + 24].forEach((m, k) => {
+      const f = midiHz(m);
+      stereo(t + k * 0.09, Math.round(0.6 * fs), (i) => {
+        const x = i / fs;
+        return (Math.sin(2 * Math.PI * f * x) + 0.3 * Math.sin(4 * Math.PI * f * x)) * Math.exp(-x * 7) * Math.min(1, i / 60);
+      }, 0.16, k ? -0.3 : 0.3);
+    });
   }
 
   /* ----------------------- golpe final en la última escena ----------------------- */

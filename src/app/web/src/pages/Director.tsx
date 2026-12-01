@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { director, type DirectorOptions, type VideoRequest, type StyleLook } from '../api';
+import { type Concept, director, type DirectorOptions, type VideoRequest, type StyleLook } from '../api';
 
 const EXAMPLES = [
   { label: 'Por qué el cielo es azul', prompt: 'Explica por qué el cielo es azul de día y rojo al atardecer, para curiosos sin formación científica.' },
@@ -24,6 +24,8 @@ export function Director() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [concepts, setConcepts] = useState<{ concepts: Concept[]; recommended: number } | null>(null);
+  const [proposing, setProposing] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -63,6 +65,20 @@ export function Director() {
       setError((e as Error).message);
     } finally {
       setPreviewing(false);
+    }
+  };
+
+  const propose = async () => {
+    setProposing(true);
+    setError(null);
+    try {
+      const r = await director.concepts({ ...form, prompt: form.prompt.trim(), concept: null });
+      setConcepts(r);
+      set('concept', r.concepts[r.recommended] ?? null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setProposing(false);
     }
   };
 
@@ -138,6 +154,11 @@ export function Director() {
                   {d} s
                 </button>
               ))}
+              <label className="row" style={{ gap: 6, marginLeft: 10 }}>
+                <span className="muted">o exacta</span>
+                <input type="number" min={10} max={120} step={1} value={form.durationSec} style={{ width: 70 }} onChange={(e) => set('durationSec', Math.max(10, Math.min(120, Math.round(Number(e.target.value) || 30))))} />
+                <span className="muted">s</span>
+              </label>
             </div>
           </div>
 
@@ -307,6 +328,22 @@ export function Director() {
             <dt>Audio</dt><dd>{[form.music && (form.musicMode === 'synth' || opts.musicTracks === 0 ? 'música sintetizada' : 'música'), form.sfx && 'efectos', 'voz'].filter(Boolean).join(' + ')}</dd>
           </dl>
           {error && <div className="error" style={{ marginBottom: 12 }}>{error}</div>}
+          <button className="btn ghost wide" style={{ marginBottom: 10 }} disabled={!promptOk || proposing || busy} onClick={propose} title="El Director propone 3 conceptos (metáfora, motivo visual, arco) y eliges uno">
+            {proposing ? 'Pensando conceptos…' : concepts ? 'Proponer otros conceptos' : 'Proponer conceptos (opcional)'}
+          </button>
+          {concepts && (
+            <div className="concepts">
+              {concepts.concepts.map((c, i) => (
+                <button key={i} type="button" className={`concept ${form.concept?.title === c.title ? 'sel' : ''}`} onClick={() => set('concept', c)}>
+                  <b>{c.title}{i === concepts.recommended ? ' · recomendado' : ''}</b>
+                  <span>{c.metaphor}</span>
+                  <span className="muted">Motivo: {c.visualMotif}</span>
+                  <span className="muted">Arco: {c.arc}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {!concepts && <p className="muted" style={{ marginTop: 0 }}>Si no eliges, el Director propone 3 conceptos y usa el que recomienda.</p>}
           <button className="btn gold wide" disabled={!promptOk || busy} onClick={submit}>
             {busy ? 'Enviando…' : 'Generate Video'}
           </button>

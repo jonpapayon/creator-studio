@@ -53,7 +53,7 @@ export async function defaultVoiceId(language: 'es' | 'en'): Promise<string> {
 }
 
 export async function narrateScenes(
-  scenes: Array<{ id: string; narration: string; onScreenText?: string; emphasis?: string | null }>,
+  scenes: Array<{ id: string; narration: string; onScreenText?: string; emphasis?: string | null; voiceTake?: number }>,
   o: NarrateOptions,
 ): Promise<SceneNarration[]> {
   const style = o.style ?? DEFAULT_VOICE_STYLE;
@@ -108,4 +108,15 @@ export function estimateCost(voice: string, text: string, wordsPerSec = 2.6): nu
   if (!p.estimateCost) return null;
   const words = text.split(/\s+/).filter(Boolean).length;
   return p.estimateCost(text.length, words / wordsPerSec);
+}
+
+/**
+ * Voz de borrador: si la voz final es lenta de generar (Chatterbox), la vista previa y los borradores usan
+ * una voz local rápida; la final solo se genera en el render final. Con una voz rápida, es la misma.
+ */
+export async function draftVoiceFor(finalVoice: string, language: 'es' | 'en'): Promise<string> {
+  if (!providerFor(finalVoice).name.startsWith('chatterbox')) return finalVoice;
+  const cat = (await voiceCatalog()).filter((v) => v.available && !v.paid && v.provider !== 'chatterbox');
+  const pick = language === 'es' ? (cat.find((v) => v.id === 'piper:es_MX-claude-high') ?? cat.find((v) => v.locale.startsWith('es'))) : cat.find((v) => v.locale.startsWith('en'));
+  return pick?.id ?? finalVoice;
 }

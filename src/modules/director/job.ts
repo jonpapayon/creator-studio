@@ -8,7 +8,7 @@ import { directorPaths, emitDirector, loadDirectorState, storyboardHash, updateD
  * Ejecuta un proyecto del Director como trabajo de la cola: mantiene state.json al día
  * y publica el progreso real en el bus de eventos (SSE de la interfaz).
  */
-export async function runDirectorJob(id: string, opts: { creative?: CreativeStack; onProgress?: (f: number, d: string) => void; onInfo?: (m: string) => void } = {}): Promise<DirectorResult> {
+export async function runDirectorJob(id: string, opts: { creative?: CreativeStack; draft?: boolean; onProgress?: (f: number, d: string) => void; onInfo?: (m: string) => void } = {}): Promise<DirectorResult> {
   const warnings: string[] = [];
   updateDirectorState(id, { status: 'processing', progress: 0, detail: 'Iniciando', error: null, warnings: [] });
   let lastWrite = 0;
@@ -31,7 +31,13 @@ export async function runDirectorJob(id: string, opts: { creative?: CreativeStac
     emitDirector({ projectId: id, kind: 'log', level: warn ? 'warn' : 'info', message: m.replace(/^⚠\s*/, '') });
   };
   try {
-    const r = await runDirector({ id, creative: opts.creative, onProgress, onInfo });
+    const r = await runDirector({ id, creative: opts.creative, draft: opts.draft, onProgress, onInfo });
+    if (opts.draft) {
+      // El borrador no sustituye al resultado final ni marca el storyboard como renderizado
+      updateDirectorState(id, { status: 'done', progress: 1, detail: 'Borrador listo', error: null, warnings: r.warnings, lastRender: r.segments, draft: { file: r.file, durationSec: r.durationSec, voice: r.voice ?? '', finishedAt: new Date().toISOString() } });
+      emitDirector({ projectId: id, kind: 'done', message: r.file });
+      return r;
+    }
     const req = VideoRequestSchema.parse(readJson(directorPaths(id).request));
     const { width, height } = FORMATS[req.format];
     updateDirectorState(id, {

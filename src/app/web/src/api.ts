@@ -68,6 +68,8 @@ export interface Health {
   faceDetector: boolean;
   musicTracks: number;
   defaultProfile: string;
+  staleCode?: boolean;
+  queueWorker?: boolean;
 }
 
 /* ---------------------------- AI Video Director ---------------------------- */
@@ -77,6 +79,8 @@ export type Intensity = 'low' | 'medium' | 'high';
 export type Composition = import('../../../shared/storyboard').CompositionType;
 export type QualityReport = import('../../../shared/quality').QualityReport;
 export type VoiceStyle = import('../../../shared/narration').VoiceStyle;
+export type Layer = import('../../../shared/storyboard').Layer;
+export type Motif = import('../../../shared/storyboard').Motif;
 export type NarrationSegment = import('../../../shared/narration').NarrationSegment;
 export type VoiceEntry = import('../../../modules/director/narration/providers').VoiceEntry;
 export interface VoiceSample {
@@ -92,7 +96,7 @@ export interface VoiceSample {
 export interface VideoRequest {
   prompt: string;
   format: VideoFormat;
-  durationSec: 15 | 30 | 45 | 60;
+  durationSec: number;
   style: string;
   language: 'es' | 'en';
   voice: string | null;
@@ -108,11 +112,13 @@ export interface VideoRequest {
   musicUnderVoiceDb: number;
   subtitles: boolean;
   verbatim: boolean;
+  concept?: Concept | null;
 }
+export type Concept = import('../../../shared/storyboard').Concept;
 
 export interface DirectorOptions {
   formats: Array<{ id: VideoFormat; name: string; detail: string }>;
-  durations: Array<15 | 30 | 45 | 60>;
+  durations: number[];
   styles: Array<{ id: string; name: string; description: string; available: boolean; palette: Record<string, string> | null; look?: StyleLook }>;
   intensities: Array<{ id: Intensity; name: string; detail: string }>;
   languages: Array<{ id: 'es' | 'en'; name: string }>;
@@ -138,6 +144,7 @@ export interface DirectorState {
   result: { file: string; srt: string; durationSec: number; sizeBytes: number; width: number; height: number; finishedAt: string } | null;
   lastRender?: { total: number; rendered: number };
   edited?: boolean;
+  draft?: { file: string; durationSec: number; voice: string; finishedAt: string } | null;
 }
 
 export interface DirectorScene {
@@ -148,6 +155,9 @@ export interface DirectorScene {
   onScreenText: string;
   composition: Composition;
   inverted: boolean;
+  layers: Layer[];
+  cueShift: number;
+  voiceTake: number;
   visual: { emphasis: string | null; items: string[]; series: number[]; value: number | null; prefix: string | null; suffix: string | null; label: string | null; source: string | null; assetQuery: string | null };
   camera: string;
   transition: string;
@@ -160,6 +170,7 @@ export interface DirectorDetail {
   brief: { objective: string; audience: string; keyMessage: string; tone: string; hook: string; title: string } | null;
   storyboard: DirectorStoryboard | null;
   quality: QualityReport | null;
+  concept: { chosen: Concept; concepts?: Concept[]; recommended?: number; source: 'auto' | 'user' } | null;
   report: { music?: { source: 'library' | 'synth' | 'none'; title: string | null } } | null;
 }
 
@@ -169,6 +180,7 @@ export interface DirectorStoryboard {
   brief: { objective: string; audience: string; keyMessage: string; tone: string };
   hook: string;
   style: string;
+  motif?: Motif | null;
   scenes: DirectorScene[];
 }
 
@@ -192,13 +204,15 @@ export const director = {
   projects: () => req<DirectorState[]>('/api/director/projects'),
   project: (id: string) => req<DirectorDetail>(`/api/director/projects/${id}`),
   create: (body: VideoRequest) => req<{ id: string }>('/api/director/projects', jsonPost(body)),
-  run: (id: string) => req(`/api/director/projects/${id}/run`, { method: 'POST' }),
+  run: (id: string, draft = false) => req(`/api/director/projects/${id}/run`, jsonPost({ draft })),
   saveStoryboard: (id: string, storyboard: DirectorStoryboard) =>
     req<{ storyboard: DirectorStoryboard }>(`/api/director/projects/${id}/storyboard`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ storyboard }) }),
   regenerate: (id: string, sceneId: string, mode: 'all' | 'visual', instruction: string) =>
     req<{ storyboard: DirectorStoryboard }>(`/api/director/projects/${id}/scenes/${sceneId}/regenerate`, jsonPost({ mode, instruction })),
+  waveform: (id: string) => req<{ peaks: number[]; durationSec: number }>(`/api/director/projects/${id}/waveform`),
   preview: (id: string) => req<PreviewData>(`/api/director/projects/${id}/preview`, { method: 'POST' }),
   openFolder: (id: string) => req(`/api/director/projects/${id}/open-folder`, { method: 'POST' }),
+  concepts: (body: VideoRequest) => req<{ concepts: Concept[]; recommended: number }>('/api/director/concepts', jsonPost(body)),
   voices: () => req<{ voices: VoiceEntry[]; defaults: { es: string; en: string }; sample: { es: string; en: string } }>('/api/director/voices'),
   voiceSample: (body: { voice: string; speed: number; language: 'es' | 'en'; style: VoiceStyle; text?: string; projectId?: string; allowPaid?: boolean }) => req<VoiceSample>('/api/director/voice-sample', jsonPost(body)),
   regenerateNarration: (id: string, body: { voice: string; voiceSpeed: number; voiceStyle: VoiceStyle; allowPaid: boolean; render?: boolean }) => req<{ ok: true }>(`/api/director/projects/${id}/narration`, jsonPost(body)),

@@ -17,6 +17,7 @@ import { startFileServer } from '../rendering/file-server';
 import { getBundle, openRenderBrowser, renderVideo } from '../rendering/remotion-render';
 import { ffmpeg } from '../../shared/exec';
 import { planSegments } from './segments';
+import { codeVersionFor } from './code-deps';
 import { toSrt, wordsToSrtCues } from '../transcription/srt';
 
 
@@ -55,6 +56,7 @@ export async function renderDirectorVideo(params: {
       sound: STYLES[timeline.style].sound,
       sceneStarts: timeline.scenes.map((ts) => ts.startFrame / fps),
       inverted: timeline.scenes.map((ts) => ts.scene.inverted),
+      motifChanges: motifChangeTimes(timeline),
     });
     log.info(`Música: banda sonora sintetizada del estilo ${STYLES[timeline.style].name}`);
   }
@@ -69,7 +71,8 @@ export async function renderDirectorVideo(params: {
   const segDir = path.join(dir, 'render', 'segments');
   fs.mkdirSync(segDir, { recursive: true });
   const serveUrl = await getBundle(log);
-  const segments = planSegments(timeline, path.basename(serveUrl), ENV.renderProfile);
+  // Huella por componente: cambiar un componente solo invalida las escenas que lo usan
+  const segments = planSegments(timeline, (comps) => codeVersionFor(comps), ENV.renderProfile);
   const fileOf = (key: string) => path.join(segDir, `${key}.mp4`);
   const missing = segments.filter((sg) => !fs.existsSync(fileOf(sg.key)));
   const reused = segments.length - missing.length;
@@ -123,6 +126,21 @@ export async function renderDirectorVideo(params: {
   const verify = await verifyOutput(params.outFile, { width: timeline.width, height: timeline.height, fps: timeline.fps, durationSec, requireAudio: true });
   const srt = toSrt(wordsToSrtCues(timeline.words.map((w) => ({ ...w, confidence: 1, suspect: false }))));
   return { verify, mix: mix.stats, credits, srt, segments: { total: segments.length, rendered: missing.length }, music: pick.info };
+}
+
+/** Instantes (s) en que el motivo persistente cambia de estado (inicio de esas escenas). */
+export function motifChangeTimes(t: DirectorTimeline): number[] {
+  if (!t.motif) return [];
+  const out: number[] = [];
+  let prev: string | null = null;
+  for (const ts of t.scenes) {
+    const v = t.motif.states[ts.scene.id];
+    if (v !== undefined && v !== prev) {
+      if (prev !== null) out.push(ts.startFrame / t.fps);
+      prev = v;
+    }
+  }
+  return out;
 }
 
 export interface MusicInfo {

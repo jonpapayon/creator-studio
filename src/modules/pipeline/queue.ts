@@ -1,3 +1,4 @@
+import { codeIsStale, markCodeLoaded } from '../../shared/code-version';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { getDb, nowIso } from '../database/db';
 import { createLogger } from '../../shared/logger';
 import { runPipeline, type PipelineDeps } from './pipeline';
 import { runDirectorJob } from '../director/job';
-import { DIRECTOR_JOB_PREFIX } from '../director/store';
+import { DIRECTOR_JOB_PREFIX, DIRECTOR_DRAFT_PREFIX } from '../director/store';
 
 const log = createLogger('cola');
 
@@ -149,6 +150,8 @@ export function startWorker(opts: {
     log.info('Otro proceso ya está procesando la cola; este solo encolará trabajos.');
     return { stop: async () => {}, drain: async () => {}, active: false };
   }
+  markCodeLoaded();
+  let staleWarned = false;
   const recovered = recoverStaleJobs();
   if (recovered) log.info(`${recovered} trabajo(s) interrumpido(s) se reanudarán`);
   let stopped = false;
@@ -156,6 +159,12 @@ export function startWorker(opts: {
   let timer: NodeJS.Timeout | null = null;
 
   const runOne = async (): Promise<boolean> => {
+    // Código actualizado con el proceso abierto: no se procesa con la versión anterior (los trabajos esperan en la cola)
+    if (codeIsStale()) {
+      if (!staleWarned) log.warn('El código de Creator Studio cambió desde que arrancó este proceso: reinícialo para procesar la cola con la versión nueva.');
+      staleWarned = true;
+      return false;
+    }
     const job = claimNext();
     if (!job) return false;
     emitQueue();
@@ -167,6 +176,7 @@ export function startWorker(opts: {
     try {
       // Mismo worker único para los proyectos de video y los del AI Video Director (sin renders simultáneos)
       if (job.project_id.startsWith(DIRECTOR_JOB_PREFIX)) await runDirectorJob(job.project_id.slice(DIRECTOR_JOB_PREFIX.length));
+      else if (job.project_id.startsWith(DIRECTOR_DRAFT_PREFIX)) await runDirectorJob(job.project_id.slice(DIRECTOR_DRAFT_PREFIX.length), { draft: true });
       else await runPipeline(job.project_id, { fromStage: (job.stage as StageName) ?? undefined, deps: opts.deps });
       finish(job.id, 'done', null);
       ok = true;

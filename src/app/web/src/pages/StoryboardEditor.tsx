@@ -4,6 +4,8 @@ import { STYLES as STYLE_SYSTEMS } from '../../../../shared/director-styles';
 import { checkQuality } from '../../../../shared/quality';
 import { COMPOSITION_LABELS, ITEM_RULES, type Storyboard } from '../../../../shared/storyboard';
 import { QualityPanel } from './QualityPanel';
+import { TimelineStrip } from './TimelineStrip';
+import { LayersPanel } from './LayersPanel';
 // Remotion Player solo se descarga al abrir la vista previa
 const ScenePreview = lazy(() => import('./ScenePreview').then((m) => ({ default: m.ScenePreview })));
 
@@ -14,6 +16,9 @@ const TRANSITIONS = [
   { id: 'wipe', label: 'Barrido' },
   { id: 'fade', label: 'Fundido' },
   { id: 'zoom', label: 'Zoom' },
+  { id: 'iris', label: 'Iris (círculo)' },
+  { id: 'push', label: 'Empuje lateral' },
+  { id: 'bars', label: 'Barras' },
 ];
 const CAMERAS = [
   { id: 'push-in', label: 'Acercamiento lento' },
@@ -177,6 +182,31 @@ export function StoryboardEditor({ id, initial, format, language, onRendering }:
           </div>
           <span className="muted">{draft.scenes.length} escenas · {changed.size ? `${changed.size} modificada(s)` : 'sin cambios'}</span>
         </div>
+        <TimelineStrip id={id} preview={preview} selected={previewOf ?? open} onSelect={(sid) => { setOpen(sid); void loadPreview(sid); }} />
+        <details className="motif-editor">
+          <summary>Motivo persistente {draft.motif ? `· ${draft.motif.kind}` : '· ninguno'}</summary>
+          <div className="grid-3" style={{ marginTop: 8 }}>
+            <label>Tipo
+              <select value={draft.motif?.kind ?? ''} onChange={(e) => { const kind = e.target.value as NonNullable<DirectorStoryboard['motif']>['kind'] | ''; setDraft({ ...draft, motif: kind ? { kind, position: draft.motif?.position ?? 'top-right', states: draft.motif?.states ?? { [draft.scenes[0]!.id]: '1' }, hideIn: draft.motif?.hideIn ?? [] } : null }); setPreviewStale(true); }}>
+                <option value="">Ninguno</option>
+                <option value="counter">Contador</option>
+                <option value="clock">Reloj</option>
+                <option value="tag">Etiqueta</option>
+                <option value="progress">Progreso</option>
+                <option value="dots">Puntos</option>
+              </select>
+            </label>
+            {draft.motif && (
+              <label>Posición
+                <select value={draft.motif.position} onChange={(e) => { setDraft({ ...draft, motif: { ...draft.motif!, position: e.target.value as 'top-right' | 'top-left' } }); setPreviewStale(true); }}>
+                  <option value="top-right">Arriba a la derecha</option>
+                  <option value="top-left">Arriba a la izquierda</option>
+                </select>
+              </label>
+            )}
+          </div>
+          {draft.motif && <p className="muted">El valor de cada escena se edita en su tarjeta («Motivo en esta escena»); las escenas sin valor heredan el anterior.</p>}
+        </details>
         {draft.scenes.map((s, i) => (
           <SceneCard
             key={s.id}
@@ -193,6 +223,8 @@ export function StoryboardEditor({ id, initial, format, language, onRendering }:
             onRemove={() => remove(s.id)}
             onPreview={() => loadPreview(s.id)}
             onRegenerate={(mode, ins) => regenerate(s.id, mode, ins)}
+            motifValue={draft.motif ? (draft.motif.states[s.id] ?? '') : null}
+            onMotif={(v) => { if (!draft.motif) return; const states = { ...draft.motif.states }; if (v) states[s.id] = v; else delete states[s.id]; setDraft({ ...draft, motif: { ...draft.motif, states } }); setPreviewStale(true); }}
           />
         ))}
       </div>
@@ -245,6 +277,8 @@ function SceneCard(props: {
   onRemove: () => void;
   onPreview: () => void;
   onRegenerate: (mode: 'all' | 'visual', instruction: string) => void;
+  motifValue: string | null;
+  onMotif: (value: string) => void;
 }) {
   const { scene: s, index: i, onChange } = props;
   const [regen, setRegen] = useState(false);
@@ -362,6 +396,18 @@ function SceneCard(props: {
               </select>
             </label>
           </div>
+          <div className="grid-3">
+            <label>Ajuste de apariciones <span className="muted">{s.cueShift > 0 ? '+' : ''}{s.cueShift.toFixed(1)} s respecto a la voz</span>
+              <input type="range" min={-2} max={2} step={0.1} value={s.cueShift} onChange={(e) => onChange((x) => ({ ...x, cueShift: Number(e.target.value) }))} />
+            </label>
+            <label>Toma de voz <span className="muted">{s.voiceTake ? `toma ${s.voiceTake + 1}` : 'primera toma'}</span>
+              <button type="button" className="btn ghost" onClick={() => onChange((x) => ({ ...x, voiceTake: (x.voiceTake + 1) % 21 }))}>↻ Otra toma de esta escena</button>
+            </label>
+            {props.motifValue !== null && (
+              <label>Motivo en esta escena<input type="text" maxLength={24} value={props.motifValue} placeholder="(hereda el anterior)" onChange={(e) => props.onMotif(e.target.value)} /></label>
+            )}
+          </div>
+          <LayersPanel layers={s.layers} onChange={(layers) => onChange((x) => ({ ...x, layers }))} />
           <label>Duración mínima <span className="muted">{s.minDurationSec ? `${s.minDurationSec} s` : 'automática (según la narración)'}</span>
             <input type="range" min={0} max={15} step={0.5} value={s.minDurationSec ?? 0} onChange={(e) => { const n = Number(e.target.value); onChange((x) => ({ ...x, minDurationSec: n < 1.5 ? null : n })); }} />
           </label>

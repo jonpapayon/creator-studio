@@ -25,6 +25,9 @@ import { DataScatter } from './components/DataScatter';
 import { DataConverge } from './components/DataConverge';
 import { Query } from './components/Query';
 import { StatementClose } from './components/StatementClose';
+import { Canvas } from './components/Canvas';
+import { LayerStack } from './layers/LayerView';
+import { MotifOverlay } from './layers/MotifOverlay';
 import { easeInOut, lerp, makeLayout, progress, SceneContext, type Layout, type SceneEnv } from './kit';
 
 export interface DirectorMainProps {
@@ -94,6 +97,8 @@ const SceneContent: React.FC<{ ts: TimedScene; lang: 'es' | 'en' }> = ({ ts, lan
       return <Query scene={s} lang={lang} />;
     case 'statement-close':
       return <StatementClose scene={s} />;
+    case 'canvas':
+      return <Canvas scene={s} image={ts.image} />;
   }
 };
 
@@ -124,6 +129,14 @@ const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; style
   if (tin === 'slide-up') inStyle = { transform: `translateY(${(1 - pin) * height}px)` };
   if (tin === 'wipe') inStyle = { clipPath: `inset(0 ${(1 - pin) * 100}% 0 0)` };
   if (tin === 'zoom') inStyle = { opacity: pin, transform: `scale(${lerp(pin, 1.18, 1)})` };
+  // Transiciones originales: iris (círculo que se abre), empuje lateral y barras que se rellenan
+  if (tin === 'iris') inStyle = { clipPath: `circle(${pin * 75}% at 50% 45%)` };
+  if (tin === 'push') inStyle = { transform: `translateX(${(1 - pin) * width}px)` };
+  if (tin === 'bars') {
+    const H = Math.round(height / 8);
+    const mask = `repeating-linear-gradient(180deg, #000 0 ${pin * H}px, transparent ${pin * H}px ${H}px)`;
+    inStyle = pin >= 1 ? {} : { WebkitMaskImage: mask, maskImage: mask };
+  }
   // Salida (mientras entra la siguiente)
   let outStyle: React.CSSProperties = {};
   if (next && ts.overlapOut > 0 && frame > dur) {
@@ -132,13 +145,19 @@ const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; style
     if (tn === 'slide-up') outStyle = { transform: `translateY(${-po * height * 0.25}px)` };
     if (tn === 'zoom') outStyle = { transform: `scale(${lerp(po, 1, 0.92)})` };
     if (tn === 'wipe') outStyle = { transform: `translateX(${-po * width * 0.08}px)` };
+    if (tn === 'push') outStyle = { transform: `translateX(${-po * width}px)` };
+    if (tn === 'iris') outStyle = { transform: `scale(${lerp(po, 1, 0.94)})`, filter: `brightness(${lerp(po, 1, 0.7)})` };
   }
   return (
     <AbsoluteFill style={inStyle}>
       <AbsoluteFill style={outStyle}>
         <SceneContext.Provider value={env}>
           <Backdrop />
-          <AbsoluteFill style={{ transform: `translateX(${camX}px) scale(${camScale})`, transformOrigin: '50% 45%' }}>{children}</AbsoluteFill>
+          <AbsoluteFill style={{ transform: `translateX(${camX}px) scale(${camScale})`, transformOrigin: '50% 45%' }}>
+            {children}
+            {/* Capas superpuestas en escenas que no son canvas: en el área de contenido completa */}
+            {ts.scene.composition !== 'canvas' && ts.scene.layers.length > 0 && <LayerStack scene={ts.scene} area={env.layout.content} image={ts.image} />}
+          </AbsoluteFill>
         </SceneContext.Provider>
       </AbsoluteFill>
     </AbsoluteFill>
@@ -177,6 +196,7 @@ export const DirectorMain: React.FC<DirectorMainProps> = ({ timeline, baseUrl, a
           </Sequence>
         );
       })}
+      {timeline.motif && <MotifOverlay motif={timeline.motif} timeline={timeline} style={style} layout={layout} />}
       {timeline.subtitles && (
         <Captions
           words={timeline.words}

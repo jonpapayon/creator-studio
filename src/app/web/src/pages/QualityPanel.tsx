@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { QualityReport } from '../api';
 
 const LEVEL: Record<string, string> = { error: '✖', warn: '⚠', info: 'ℹ' };
-const CHECK: Record<string, string> = { legibility: 'Legibilidad', contrast: 'Contraste', spelling: 'Ortografía', sync: 'Sincronía', pacing: 'Ritmo', variety: 'Variedad', duration: 'Duración' };
+const CHECK: Record<string, string> = { legibility: 'Legibilidad', contrast: 'Contraste', spelling: 'Ortografía', sync: 'Sincronía', pacing: 'Ritmo', variety: 'Variedad', duration: 'Duración', data: 'Cifras' };
 
 /** Resultado del control de calidad (puntuación y problemas por escena). */
 export function QualityPanel({ report, compact = false }: { report: QualityReport; compact?: boolean }) {

@@ -9,9 +9,9 @@ import { PATHS } from '../../shared/paths';
 import { StoryboardSchema, VideoRequestSchema } from '../../shared/storyboard';
 import { STYLES } from '../../shared/director-styles';
 import { loadMusicLibrary } from '../../modules/audio/music';
-import { writeWav } from '../../modules/audio/wav';
+import { readWav, toMono, writeWav } from '../../modules/audio/wav';
 import { hasAnthropicCredentials } from '../../modules/director/llm';
-import { createDirectorProject, DIRECTOR_JOB_PREFIX, directorPaths, listDirectorProjects, loadDirectorState, storyboardHash, updateDirectorState } from '../../modules/director/store';
+import { createDirectorProject, DIRECTOR_DRAFT_PREFIX, DIRECTOR_JOB_PREFIX, directorPaths, listDirectorProjects, loadDirectorState, storyboardHash, updateDirectorState } from '../../modules/director/store';
 import { defaultVoiceId, estimateCost, narrateScenes, voiceCatalog } from '../../modules/director/narration/engine';
 import { prosodyReport } from '../../modules/director/narration/metrics';
 import { DEFAULT_VOICE_STYLE } from '../../shared/narration';
@@ -113,6 +113,15 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     });
   }
 
+  // Etapa de concepto: 2–3 propuestas para que el usuario elija antes de crear el proyecto
+  if (parts[2] === 'concepts' && method === 'POST') {
+    const body = VideoRequestSchema.safeParse(await h.readBody(req));
+    if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
+    const creative = createCreativeStack();
+    if (!creative.concept) return h.json(res, 400, { error: 'Proponer conceptos requiere Claude (ANTHROPIC_API_KEY o `ant auth login`).' });
+    return h.json(res, 200, await creative.concept.propose(body.data));
+  }
+
   // Catálogo completo del Natural Voice Engine
   if (parts[2] === 'voices' && method === 'GET') {
     return h.json(res, 200, { voices: await voiceCatalog(), defaults: { es: await defaultVoiceId('es'), en: await defaultVoiceId('en') }, sample: VOICE_SAMPLE });
@@ -173,12 +182,17 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
         brief: read(p.brief),
         storyboard: storyboard ? StoryboardSchema.parse(storyboard) : null,
         quality: read(p.quality),
+        concept: read(p.concept),
         report: read(p.report),
       });
     }
     if (parts[4] === 'video' && method === 'GET') {
       if (!state.result || !fs.existsSync(state.result.file)) return h.json(res, 404, { error: 'Sin video' });
       return h.streamFile(req, res, state.result.file, 'video/mp4');
+    }
+    if (parts[4] === 'draft-video' && method === 'GET') {
+      if (!state.draft || !fs.existsSync(state.draft.file)) return h.json(res, 404, { error: 'Sin borrador' });
+      return h.streamFile(req, res, state.draft.file, 'video/mp4');
     }
     if (parts[4] === 'srt' && method === 'GET') {
       if (!state.result || !fs.existsSync(state.result.srt)) return h.json(res, 404, { error: 'Sin subtítulos' });
@@ -193,8 +207,9 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     // Reanudar o volver a renderizar: reutiliza los artefactos existentes (storyboard incluido)
     if (parts[4] === 'run' && method === 'POST') {
       if (state.status === 'processing' || state.status === 'queued') return h.json(res, 409, { error: 'El proyecto ya está en la cola' });
-      updateDirectorState(id, { status: 'queued', progress: 0, detail: 'En cola', error: null });
-      enqueue(`${DIRECTOR_JOB_PREFIX}${id}`);
+      const draft = Boolean(((await h.readBody(req).catch(() => ({}))) as { draft?: boolean } | null)?.draft);
+      updateDirectorState(id, { status: 'queued', progress: 0, detail: draft ? 'En cola (borrador)' : 'En cola', error: null });
+      enqueue(`${draft ? DIRECTOR_DRAFT_PREFIX : DIRECTOR_JOB_PREFIX}${id}`);
       return h.json(res, 200, { ok: true });
     }
     const busy = state.status === 'processing' || state.status === 'queued';
@@ -255,6 +270,21 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
       previews.set(id, running);
       const r = await running;
       return h.json(res, 200, { ...r, audio: `/api/director/projects/${id}/files/audio/voice.wav?t=${Date.now()}`, baseUrl: `/api/director/projects/${id}/files/` });
+    }
+    // Forma de onda de la voz preparada (para la línea de tiempo del editor): picos normalizados
+    if (parts[4] === 'waveform' && method === 'GET') {
+      const wav = path.join(p.dir, 'audio', 'voice.wav');
+      if (!fs.existsSync(wav)) return h.json(res, 404, { error: 'Sin voz preparada: abre la vista previa' });
+      const x = toMono(readWav(wav));
+      const N = 800;
+      const step = Math.max(1, Math.floor(x.length / N));
+      const peaks: number[] = [];
+      for (let i = 0; i < N && i * step < x.length; i++) {
+        let m = 0;
+        for (let k = i * step; k < Math.min(x.length, (i + 1) * step); k++) m = Math.max(m, Math.abs(x[k]!));
+        peaks.push(Math.round(m * 1000) / 1000);
+      }
+      return h.json(res, 200, { peaks, durationSec: x.length / 48000 });
     }
     if (parts[4] === 'files' && parts.length > 5 && method === 'GET') {
       const rel = parts.slice(5).map(decodeURIComponent).join('/');

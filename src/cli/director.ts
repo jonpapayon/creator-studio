@@ -6,13 +6,14 @@
  *        [--no-subtitles] [--offline] [--style brutalist-signal] [--music-mode auto|library|synth]
  *        [--sfx-volume -18] [--no-sfx-cues] [--verbatim] [--prompt-file guion.md]
  *        [--expressiveness 0.6] [--voice-intensity 0.5] [--pauses tight|natural|relaxed] [--allow-paid]
+ *        [--draft]   (borrador con voz rápida; el render final usa la voz elegida)
  *   npm run director -- --resume <id>     (re-renderiza desde storyboard.json, sin llamar a la IA)
  */
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runDirectorJob } from '../modules/director/job';
 import { createCreativeStack } from '../modules/director/pipeline';
-import { createDirectorProject, DIRECTOR_JOB_PREFIX } from '../modules/director/store';
+import { createDirectorProject, DIRECTOR_DRAFT_PREFIX, DIRECTOR_JOB_PREFIX } from '../modules/director/store';
 import { acquireWorkerLock, enqueue, releaseWorkerLock } from '../modules/pipeline/queue';
 
 const { values, positionals } = parseArgs({
@@ -38,6 +39,7 @@ const { values, positionals } = parseArgs({
     'voice-intensity': { type: 'string', default: '0.5' },
     pauses: { type: 'string', default: 'natural' },
     'allow-paid': { type: 'boolean', default: false },
+    draft: { type: 'boolean', default: false },
     resume: { type: 'string' },
   },
 });
@@ -53,7 +55,7 @@ const id = values.resume
   : createDirectorProject({
       prompt,
       format: values.format as '9:16',
-      durationSec: Number(values.duration) as 30,
+      durationSec: Number(values.duration),
       language: values.lang as 'es',
       voice: values.voice ?? null,
       voiceSpeed: Number(values.speed),
@@ -72,8 +74,11 @@ const id = values.resume
 
 // Un solo proceso pesado a la vez: si la app ya procesa la cola, se encola allí.
 if (!acquireWorkerLock()) {
-  enqueue(`${DIRECTOR_JOB_PREFIX}${id}`);
+  enqueue(`${values.draft ? DIRECTOR_DRAFT_PREFIX : DIRECTOR_JOB_PREFIX}${id}`);
   console.log(`Otro proceso (la app) está procesando la cola: proyecto ${id} encolado.`);
+  // Si la app arrancó con una versión anterior del código, no procesará la cola hasta reiniciarla
+  const health = await fetch(`http://127.0.0.1:${process.env.APP_PORT || 4321}/api/health`).then((r) => r.json() as Promise<{ staleCode?: boolean }>).catch(() => null);
+  if (health?.staleCode) console.log('⚠ La app se abrió con una versión anterior del código: reiníciala (Ctrl+C y npm run app) para que procese este trabajo.');
   console.log(`Síguelo en http://127.0.0.1:${process.env.APP_PORT || 4321}/#/director/${id}`);
   process.exit(0);
 }
@@ -82,6 +87,7 @@ let lastPct = -1;
 const t0 = Date.now();
 try {
   const r = await runDirectorJob(id, {
+    draft: values.draft,
     creative: values.offline ? createCreativeStack('offline') : undefined,
     onProgress: (f, d) => {
       const pct = Math.floor(f * 100);

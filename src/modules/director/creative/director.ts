@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { VideoRequest } from '../../../shared/storyboard';
 import type { CreativeLLM } from '../llm';
 import { LANGUAGE_NAME, wordBudget } from './budget';
+import { conceptBrief } from './concept';
 
 /** Etapa 1 — Creative Director: interpreta el objetivo, la audiencia, el mensaje y el gancho. */
 export const CreativeBriefSchema = z.object({
@@ -36,7 +37,9 @@ Constraints:
 - Total length: ${req.durationSec} seconds (~${wordBudget(req)} narrated words in total).
 - Format: ${req.format}.
 
-Write the creative brief: objective, audience, key message, tone, an opening hook and a short title.`;
+${conceptBrief(req.concept)}
+
+Write the creative brief: objective, audience, key message, tone, an opening hook and a short title.${req.concept ? ' The hook should open the chosen concept.' : ''}`;
     return this.llm.generate({ label: 'el brief creativo', system: DIRECTOR_SYSTEM, user, schema: CreativeBriefSchema });
   }
 }

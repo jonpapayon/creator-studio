@@ -2,8 +2,11 @@ import type { VideoRequest } from '../../../shared/storyboard';
 
 export const LANGUAGE_NAME = { es: 'Spanish', en: 'English' } as const;
 
-/** Palabras por segundo de la voz TTS a velocidad 1 (calibrado con las voces locales de macOS). */
-export const WORDS_PER_SEC = { es: 2.55, en: 2.6 } as const;
+/**
+ * Palabras por segundo efectivas a velocidad 1, incluidas las pausas por sentido del Natural Voice Engine.
+ * Medido el 30/11/2026: Chatterbox ≈2,1 (139 palabras → 58 s de habla + 7 s de pausas), Piper ≈2,0.
+ */
+export const WORDS_PER_SEC = { es: 2.1, en: 2.2 } as const;
 
 /** Pausa entre escenas y márgenes inicial/final (s). */
 export const SCENE_GAP = 0.3;

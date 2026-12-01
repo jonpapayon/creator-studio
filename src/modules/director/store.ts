@@ -13,6 +13,8 @@ import { readJson, slugify, writeJson } from '../projects/store';
 export const DIRECTOR_ROOT = path.join(PATHS.projects, 'director');
 /** Prefijo de los trabajos del Director en la cola común (un solo worker para todo). */
 export const DIRECTOR_JOB_PREFIX = 'director:';
+/** Render de borrador (voz rápida) en la misma cola. */
+export const DIRECTOR_DRAFT_PREFIX = 'director-draft:';
 
 export function directorPaths(id: string) {
   if (!/^[a-z0-9-]+$/.test(id)) throw new Error('Id de proyecto no válido');
@@ -21,6 +23,7 @@ export function directorPaths(id: string) {
     dir,
     state: path.join(dir, 'state.json'),
     request: path.join(dir, 'request.json'),
+    concept: path.join(dir, 'concept.json'),
     brief: path.join(dir, 'brief.json'),
     script: path.join(dir, 'script.json'),
     storyboard: path.join(dir, 'storyboard.json'),
@@ -52,6 +55,8 @@ export interface DirectorState {
   edited?: boolean;
   /** Huella del storyboard del último render: si se deshacen los cambios, `edited` vuelve a false. */
   renderedStoryboard?: string;
+  /** Último borrador (voz rápida): no sustituye al resultado final. */
+  draft?: { file: string; durationSec: number; voice: string; finishedAt: string } | null;
 }
 
 /** Título provisional (hasta que el Creative Director proponga uno): corta en palabra completa. */

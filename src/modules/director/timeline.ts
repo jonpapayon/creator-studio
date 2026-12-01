@@ -86,6 +86,7 @@ export function buildTimeline(params: {
       scenes: timedScenes,
       words,
       subtitles: request.subtitles,
+      motif: storyboard.motif ?? null,
     },
     voiceStarts,
     durationSec: durationInFrames / FPS,

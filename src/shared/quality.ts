@@ -10,7 +10,7 @@ import type { CompositionType, DirectorTimeline, Scene, Storyboard } from './sto
 export type QualityLevel = 'error' | 'warn' | 'info';
 export interface QualityIssue {
   level: QualityLevel;
-  check: 'legibility' | 'contrast' | 'spelling' | 'sync' | 'pacing' | 'variety' | 'duration';
+  check: 'legibility' | 'contrast' | 'spelling' | 'sync' | 'pacing' | 'variety' | 'duration' | 'data';
   sceneId: string | null;
   message: string;
 }
@@ -119,6 +119,7 @@ export function minSceneSec(s: Scene): number {
     'data-converge': 3.4,
     query: 2.6,
     'statement-close': 3,
+    canvas: 1.6 + Math.min(4, (s.layers?.length ?? 0) * 0.35),
   };
   return table[s.composition] ?? 1.8;
 }
@@ -165,6 +166,11 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     issues.push(...spellingIssues(s.narration, `Escena ${n} (narración)`, id, opts.language));
     s.visual.items.forEach((it, k) => issues.push(...spellingIssues(it.replace(/^>\s*/, ''), `Escena ${n} (elemento ${k + 1})`, id, opts.language)));
     if (s.visual.label) issues.push(...spellingIssues(s.visual.label, `Escena ${n} (rótulo)`, id, opts.language));
+    // Cifras sin fuente fuera de contadores/gráficos: deben ser ejemplos rotulados como tales o llevar fuente
+    const DATA_EXEMPT: CompositionType[] = ['counter', 'progress', 'bar-chart', 'query', 'calendar', 'timeline', 'chat'];
+    const textWithNumbers = [s.onScreenText, ...s.visual.items, s.visual.label ?? ''].find((t) => /\d+\s?%|\$\s?\d|\d[\d.,]*\s?(millones|mil|veces|x\b)|\b\d{2,}\b/i.test(t));
+    if (textWithNumbers && !s.visual.source && !DATA_EXEMPT.includes(s.composition) && !/ejemplo|ilustrativ|example|illustrative/i.test([s.visual.label, s.onScreenText, ...s.visual.items].join(' ')))
+      issues.push({ level: 'warn', check: 'data', sceneId: id, message: `Escena ${n}: cifra sin fuente («${textWithNumbers}»); añade la fuente o rotúlala como ejemplo.` });
     // Sincronía: los elementos que la voz no nombra aparecen por reparto uniforme
     if (SYNC_COMPONENTS.includes(s.composition) && s.visual.items.length) {
       const words = s.narration.split(/\s+/).map((t, k) => ({ text: t, start: k, end: k }));
@@ -172,6 +178,25 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
       const missing = parts.filter((it) => findMention(it, words) < 0);
       if (missing.length === parts.length) issues.push({ level: 'warn', check: 'sync', sceneId: id, message: `Escena ${n}: la narración no nombra ningún elemento (${missing.join(', ')}); aparecerán a ritmo fijo, no cuando la voz los diga.` });
       else if (missing.length) issues.push({ level: 'info', check: 'sync', sceneId: id, message: `Escena ${n}: la voz no nombra «${missing.join('», «')}»; ese elemento entra a ritmo fijo.` });
+    }
+    // Composición de capas: textos que se solapan o no caben en su caja (geometría declarada)
+    const textLayers = s.layers.map((l, k) => ({ l, k })).filter(({ l }) => ['text', 'badge', 'card', 'counter'].includes(l.type));
+    for (let a = 0; a < textLayers.length; a++)
+      for (let b = a + 1; b < textLayers.length; b++) {
+        const A = textLayers[a]!.l;
+        const B = textLayers[b]!.l;
+        const ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
+        const oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+        if (ox > 0.01 && oy > 0.01) issues.push({ level: 'warn', check: 'legibility', sceneId: id, message: `Escena ${n}: las capas de texto ${textLayers[a]!.k + 1} y ${textLayers[b]!.k + 1} se solapan.` });
+      }
+    const LAYER_PX = { s: 34, m: 48, l: 72, xl: 108 } as const;
+    for (const { l, k } of textLayers.filter(({ l }) => l.type === 'text')) {
+      const areaW = cw * l.w;
+      const px = LAYER_PX[l.size];
+      const perLine = Math.max(4, Math.floor(areaW / (px * (upper ? 0.66 : 0.58))));
+      const needH = Math.ceil(l.text.length / perLine) * px * 1.05;
+      const areaH = (vertical ? 760 : 520) * l.h;
+      if (needH > areaH * 1.15) issues.push({ level: 'warn', check: 'legibility', sceneId: id, message: `Escena ${n}: el texto de la capa ${k + 1} no cabe en su caja (usa un tamaño menor o una caja mayor).` });
     }
     // Duración suficiente para la animación del componente
     const need = minSceneSec(s);
@@ -184,7 +209,8 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
   const titles = comps.filter((c) => c === 'kinetic-title').length;
   if (sb.scenes.length >= 5 && titles / sb.scenes.length > 0.5) issues.push({ level: 'warn', check: 'variety', sceneId: null, message: `${titles} de ${sb.scenes.length} escenas son solo titulares: el video se parecerá a una presentación de diapositivas.` });
   const distinct = new Set(comps).size;
-  if (sb.scenes.length >= 6 && distinct < 4) issues.push({ level: 'warn', check: 'variety', sceneId: null, message: `Solo ${distinct} componentes distintos en ${sb.scenes.length} escenas; alterna interfaces, diagramas y tipografía.` });
+  const wanted = Math.min(6, Math.ceil(sb.scenes.length * 0.6));
+  if (sb.scenes.length >= 5 && distinct < wanted) issues.push({ level: 'warn', check: 'variety', sceneId: null, message: `Solo ${distinct} componentes distintos en ${sb.scenes.length} escenas (se esperan al menos ${wanted}); alterna interfaces, diagramas y tipografía.` });
   for (let i = 2; i < sb.scenes.length; i++) {
     const t = [sb.scenes[i - 2]!, sb.scenes[i - 1]!, sb.scenes[i]!].map((s) => s.transition);
     if (t[0] !== 'cut' && t[0] === t[1] && t[1] === t[2]) issues.push({ level: 'info', check: 'variety', sceneId: sb.scenes[i]!.id, message: `Escenas ${i - 1}–${i + 1}: la misma transición (${t[0]}) tres veces seguidas.` });
@@ -203,6 +229,6 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     score: Math.max(0, Math.min(100, 100 - errors * 15 - warns * 4 - infos)),
     status: errors ? 'error' : warns ? 'warn' : 'ok',
     issues,
-    checked: ['legibilidad en móvil', 'contraste', 'ortografía', 'sincronía voz-animación', 'ritmo', 'variedad', 'duración'],
+    checked: ['legibilidad en móvil', 'contraste', 'ortografía', 'cifras con fuente', 'sincronía voz-animación', 'ritmo', 'variedad', 'duración'],
   };
 }

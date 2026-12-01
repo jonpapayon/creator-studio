@@ -1,4 +1,4 @@
-import type { Scene, SfxType, TimedWord } from './storyboard';
+import type { Layer, Scene, SfxType, TimedWord } from './storyboard';
 
 /**
  * Momentos clave de cada componente (frames relativos al inicio de la escena).
@@ -79,8 +79,26 @@ export interface CuePlan {
   extra: Array<{ key: string; frame: number; sfx: Exclude<SfxType, 'none'> | null }>;
 }
 
-/** Plan de apariciones de una escena según su componente. */
+/** Frame de entrada de una capa: cuando la voz dice su palabra, en su segundo o, si no, escalonada. */
+export function layerEnterFrame(layer: Layer, index: number, words: TimedWord[], fps: number, totalFrames: number): number {
+  if (layer.enter.word) {
+    const i = findMention(layer.enter.word, words);
+    if (i >= 0) return Math.max(0, Math.round(words[i]!.start * fps) - 3);
+  }
+  if (layer.enter.sec !== null) return Math.min(totalFrames - 6, Math.round(layer.enter.sec * fps));
+  return Math.min(totalFrames - 6, 6 + index * 5);
+}
+
+/** Plan de apariciones de una escena según su componente, con el ajuste fino de la escena (cueShift). */
 export function sceneCues(scene: Scene, words: TimedWord[], fps: number, totalFrames: number): CuePlan {
+  const plan = baseCues(scene, words, fps, totalFrames);
+  const shift = Math.round((scene.cueShift ?? 0) * fps);
+  if (!shift) return plan;
+  const clampF = (f: number) => Math.max(0, Math.min(totalFrames - 6, f + shift));
+  return { ...plan, frames: plan.frames.map(clampF), extra: plan.extra.map((x) => ({ ...x, frame: clampF(x.frame) })) };
+}
+
+function baseCues(scene: Scene, words: TimedWord[], fps: number, totalFrames: number): CuePlan {
   const items = scene.visual.items;
   const n = items.length;
   const second = (k: number) => (k === 1 ? items.map((x) => x.split('|')[1] ?? x) : items.map((x) => x.split('|')[0] ?? x));

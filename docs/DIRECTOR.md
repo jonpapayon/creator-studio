@@ -40,6 +40,40 @@ Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style expla
 
 Instalación: `npm run setup:voice` (Piper). Chatterbox se instala aparte en `vendor/chatterbox/venv` (en Mac Intel con PyTorch 2.2.2, `chatterbox-tts==0.1.4`, `transformers==4.46.3`); el script `scripts/tts/chatterbox_runner.py` carga el modelo una vez por video. Su audio lleva la marca de agua imperceptible de Resemble (Perth). Voz de referencia: `assets/voices/aldo-es-mx.wav` (dataset Ald, Unlicense).
 
+## Iteración rápida (Fase 0)
+
+- **Voz en dos niveles**: si la voz final es lenta (Chatterbox), la vista previa del editor y los **borradores** (`--draft`, botón «Borrador rápido») usan una voz local rápida; la final solo se genera en el render final. El borrador se guarda como `<titulo>.borrador.mp4` y no sustituye al resultado final. Medido: borrador completo de 63 s en ~4 min (frente a ~35 min con Chatterbox).
+- **Render incremental por componente** (`code-deps.ts`): la clave de cada escena incluye solo la huella de los archivos que usa (su componente y sus importaciones, leídas de los `import`) más el marco común. Medido: tras modificar un componente no usado, 14 de 14 escenas reutilizadas (16 s).
+- **Duración libre**: cualquier valor entero de 10 a 120 s (la interfaz mantiene 15/30/45/60 como atajos).
+- **Protección contra código viejo** (`shared/code-version.ts`): el worker guarda la huella del código al arrancar; si el código cambia con la app abierta, deja de tomar trabajos (quedan en la cola) y la interfaz pide reiniciar.
+- **Banco de pruebas de la IA creativa**: `npx tsx scripts/director-bench.ts [--only 1,3]` genera brief → guion → storyboard con Claude para 5 prompts de referencia y mide diversidad, repetición, calidad, tiempo, tokens y coste (`exports/bench/<fecha>/results.json`). Coste medido: ≈US$0,15–0,28 por prompt. Las llamadas a Claude usan el respaldo del servidor ante rechazos (`fallbacks: 'default'`).
+
+## Inteligencia creativa (Fase 1)
+
+- **Concept Director** (`creative/concept.ts`): antes del brief propone 3 conceptos distintos (metáfora, motivo visual recurrente, arco, componentes que la encarnan, ritmo claro/oscuro y por qué funciona). En la interfaz, «Proponer conceptos» muestra las tarjetas para elegir; si no se elige, se usa el recomendado. El concepto viaja en `request.concept` y lo reciben el brief, el guion y el storyboard; se guarda en `concept.json`.
+- **Presupuestos por componente**: el storyboard recibe, calculados con las mismas reglas del validador, los segundos mínimos de cada componente según sus elementos y el texto que cabe.
+- **Calidad dentro del bucle**: tras la validación Zod, `checkQuality` revisa el storyboard y, si hay avisos de legibilidad, ritmo, sincronía, variedad, ortografía o cifras, la IA hace una ronda de corrección con esos avisos; solo se acepta si la puntuación no baja.
+- **Reglas nuevas del validador**: diversidad mínima (≈60 % de escenas con componentes distintos, hasta 6) y cifras sin fuente fuera de contadores/gráficos (deben llevar fuente o rotularse como ejemplo).
+
+## Motor de escenas por capas (Fase 2)
+
+- **Capas** (`scene.layers`, `src/remotion/director/layers/LayerView.tsx`): piezas básicas animables — texto (s/m/l/xl), forma (rect, circle, ring, line, arrow), icono, contador (ilustrativo salvo fuente), conector entre capas (con datos circulando), insignia, tarjeta, partículas, barra e imagen (la foto de la escena). Caja en fracciones del área, entrada con la palabra de la voz (`enter.word`) o un segundo (`enter.sec`), animaciones fade/rise/pop/draw/wipe/type/mask, movimiento continuo (float/pulse/spin/drift), color por rol del estilo y efecto de sonido opcional.
+- **`canvas`**: composición libre hecha solo de capas bajo el titular. La IA lo usa para las imágenes emblemáticas del concepto (máx. 2–3 por video); el resto, componentes especializados. En otros componentes, las capas solo añaden detalles en los márgenes.
+- **Motivo persistente** (`storyboard.motif`, `MotifOverlay.tsx`): contador, reloj, etiqueta, progreso o puntos en la franja superior durante todo el video; cambia de estado por escena con un golpe corto y sigue la paleta (también en negativo). Lo genera la IA a partir del concepto.
+- **Transiciones originales**: iris, empuje lateral y barras, además de las anteriores; cada estilo declara las que admite.
+- **Validación de composición**: capas dentro del área, conectores válidos, textos de capas que no se solapan y que caben en su caja.
+
+## Editor (Fase 3)
+
+- **Línea de tiempo**: escenas proporcionales a su duración real, forma de onda de la voz preparada y marcas de palabras; clic = abrir y ver la escena en bucle.
+- **Por escena**: ajuste fino de las apariciones respecto a la voz (`cueShift`, ±2 s), **otra toma de voz** (solo se vuelve a sintetizar esa escena; `voiceTake` cambia la variación de Piper, la semilla de Chatterbox o la petición de las APIs), panel de capas (añadir, ordenar, posición, entrada con palabra o segundo, color, valor) y valor del motivo en esa escena.
+- **Motivo**: tipo y posición para todo el video.
+
+## Sistema de diseño común y sonido (Fase 4)
+
+- **Marcas derivadas de los estilos**: en el Smart Video Editor, «Identidad visual» puede ser la marca propia o `style:<estilo>` (colores, tipografías y subtítulos del estilo del Director; `brandFromStyle`). QA: `npx tsx scripts/brand-stills.ts projects/<id>`.
+- **Sonido que sigue la estructura**: subida antes de cada giro a una escena en negativo y caída de batería al entrar; toque tonal cuando cambia el motivo; barrido suave automático en las transiciones iris, empuje y barras sin efecto propio.
+
 ## Guion literal
 
 Si el prompt trae la narración en bloques `Narración: "…"` (también `Voz en off:`, `Narration:`, `VO:`), se usa **palabra por palabra**: no pasa por el Script Generator ni por la corrección final. Se activa con `--verbatim` (casilla «Usar mi guion palabra por palabra») y se detecta solo a partir de 3 bloques. Cada bloque se divide en frases (los puntos suspensivos ante minúscula no cortan; las frases de menos de 4 palabras se unen a la anterior) y cada frase es una escena; el Storyboard Generator recibe además el prompt original para respetar las indicaciones visuales y los nombres de marca.
