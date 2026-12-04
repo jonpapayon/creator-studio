@@ -2,7 +2,7 @@
  * QA visual del AI Video Director: renderiza un fotograma por escena (y por estilo) de un timeline
  * y una hoja de contactos (index.html). No genera audio ni video: sirve para revisar los sistemas de estilo.
  *
- *   npx tsx scripts/director-stills.ts <timeline.json> [--styles a,b] [--at 0.75] [--out dir]
+ *   npx tsx scripts/director-stills.ts <timeline.json> [--styles a,b|all] [--at 0.75] [--out dir]
  *
  * Las imágenes del timeline se resuelven contra la carpeta del timeline.
  */
@@ -12,7 +12,9 @@ import { parseArgs } from 'node:util';
 import { renderStill, selectComposition } from '@remotion/renderer';
 import { getBundle, openRenderBrowser } from '../src/modules/rendering/remotion-render';
 import { startFileServer } from '../src/modules/rendering/file-server';
-import { StyleIdSchema, type DirectorTimeline, type StyleId } from '../src/shared/storyboard';
+import { type DirectorTimeline } from '../src/shared/storyboard';
+import { STYLES } from '../src/shared/director-styles';
+import { lookupStyle } from '../src/modules/director/style-registry';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -21,7 +23,8 @@ const { values, positionals } = parseArgs({
 const file = positionals[0];
 if (!file) throw new Error('Uso: director-stills <timeline.json> [--styles a,b] [--at 0.75] [--out dir]');
 const base: DirectorTimeline = JSON.parse(fs.readFileSync(file, 'utf8'));
-const styles: StyleId[] = values.styles ? values.styles.split(',').map((s) => StyleIdSchema.parse(s.trim())) : [...StyleIdSchema.options];
+// Sin --styles: el estilo del propio video. «--styles all»: todos los integrados.
+const styles: string[] = !values.styles ? [base.style] : values.styles === 'all' ? Object.keys(STYLES) : values.styles.split(',').map((s) => s.trim());
 const at = Number(values.at);
 const out = path.resolve(values.out ?? path.join(path.dirname(file), 'stills'));
 fs.mkdirSync(out, { recursive: true });
@@ -32,7 +35,9 @@ const server = await startFileServer(path.dirname(path.resolve(file)));
 const sheet: string[] = [];
 try {
   for (const style of styles) {
-    const timeline = { ...base, style };
+    const st = base.styles?.[style] ?? lookupStyle(style);
+    if (!st) throw new Error(`Estilo desconocido: ${style}`);
+    const timeline = { ...base, style, styles: { ...base.styles, [style]: st } };
     const inputProps = { timeline, baseUrl: server.url };
     const composition = await selectComposition({ serveUrl, id: 'DirectorMain', inputProps, puppeteerInstance: browser });
     const frames: string[] = [];

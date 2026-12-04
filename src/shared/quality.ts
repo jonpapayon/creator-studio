@@ -1,5 +1,5 @@
 import { findMention } from './cues';
-import { invertStyle, STYLES, type StyleSystem } from './director-styles';
+import { builtinStyle, displayCharEm, fontFit, invertStyle, STYLES, timelineStyle, type StyleSystem } from './director-styles';
 import type { CompositionType, DirectorTimeline, Scene, Storyboard } from './storyboard';
 
 /**
@@ -127,11 +127,11 @@ export function minSceneSec(s: Scene): number {
 const SYNC_COMPONENTS: CompositionType[] = ['process', 'checklist', 'timeline', 'split-screen', 'flow', 'funnel'];
 
 /** Evalúa un storyboard (y su línea de tiempo real, si existe). */
-export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '16:9'; language: 'es' | 'en'; requestedSec?: number; timeline?: DirectorTimeline | null }): QualityReport {
+export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '16:9'; language: 'es' | 'en'; requestedSec?: number; timeline?: DirectorTimeline | null; style?: StyleSystem }): QualityReport {
   const issues: QualityIssue[] = [];
   const vertical = opts.format === '9:16';
   const cw = CONTENT_W[opts.format]!;
-  const style = STYLES[sb.style];
+  const style = opts.style ?? (opts.timeline ? timelineStyle(opts.timeline) : builtinStyle(sb.style));
   const upper = style.type.transform === 'uppercase';
   const durOf = (s: Scene, i: number) => {
     const ts = opts.timeline?.scenes[i];
@@ -146,10 +146,16 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     const id = s.id;
     const n = i + 1;
     const dur = durOf(s, i);
+    // Coherencia con el estilo de la escena (su look, si tiene): densidad de información y ritmo de edición
+    const own = (s.look && opts.timeline?.styles?.[s.look]) || style;
+    const maxItems = own.layout.density === 'sparse' ? 3 : own.layout.density === 'balanced' ? 4 : 6;
+    if (s.visual.items.length > maxItems) issues.push({ level: 'warn', check: 'legibility', sceneId: id, message: `Escena ${n}: ${s.visual.items.length} elementos en un estilo de densidad ${own.layout.density === 'sparse' ? 'baja' : 'media'} (${own.name}); usa como máximo ${maxItems}.` });
+    if ((own.rhythm.pace === 'rapid' || own.rhythm.pace === 'brisk') && dur > own.rhythm.shotSec[1] * 2 && s.layers.length === 0) issues.push({ level: 'info', check: 'pacing', sceneId: id, message: `Escena ${n}: ${dur.toFixed(1)} s es un plano largo para el ritmo de ${own.name} (${own.rhythm.shotSec[0]}–${own.rhythm.shotSec[1]} s); considera dividirla.` });
     // Legibilidad: la palabra más larga del titular debe caber en el ancho útil
     const px = headlinePx(s, vertical);
     const longest = s.onScreenText.split(/\s+/).reduce((a, w) => (w.length > a.length ? w : a), '');
-    const wordW = longest.length * px * (upper ? 0.66 : 0.58);
+    // Mismo cálculo que el render: escala del titular del estilo × corrección por anchura de su tipografía
+    const wordW = longest.length * px * own.layout.headlineScale * fontFit(own) * displayCharEm(own);
     if (wordW > cw) issues.push({ level: 'error', check: 'legibility', sceneId: id, message: `Escena ${n}: «${longest}» no cabe en una línea a ese tamaño en ${opts.format}; acorta la palabra o el titular.` });
     const perLine = Math.max(6, Math.floor(cw / (px * (upper ? 0.66 : 0.58))));
     const lines = Math.ceil(s.onScreenText.length / perLine);
@@ -164,7 +170,7 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     // Ortografía básica
     issues.push(...spellingIssues(s.onScreenText, `Escena ${n} (texto)`, id, opts.language));
     issues.push(...spellingIssues(s.narration, `Escena ${n} (narración)`, id, opts.language));
-    s.visual.items.forEach((it, k) => issues.push(...spellingIssues(it.replace(/^>\s*/, ''), `Escena ${n} (elemento ${k + 1})`, id, opts.language)));
+    s.visual.items.forEach((it, k) => issues.push(...spellingIssues(it.replace(/^(>|✕|x|\?)\s+/i, ''), `Escena ${n} (elemento ${k + 1})`, id, opts.language)));
     if (s.visual.label) issues.push(...spellingIssues(s.visual.label, `Escena ${n} (rótulo)`, id, opts.language));
     // Cifras sin fuente fuera de contadores/gráficos: deben ser ejemplos rotulados como tales o llevar fuente
     const DATA_EXEMPT: CompositionType[] = ['counter', 'progress', 'bar-chart', 'query', 'calendar', 'timeline', 'chat'];

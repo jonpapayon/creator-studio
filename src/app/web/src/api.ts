@@ -83,6 +83,66 @@ export type Layer = import('../../../shared/storyboard').Layer;
 export type Motif = import('../../../shared/storyboard').Motif;
 export type NarrationSegment = import('../../../shared/narration').NarrationSegment;
 export type VoiceEntry = import('../../../modules/director/narration/providers').VoiceEntry;
+export type SegmentOverride = import('../../../shared/narration').SegmentOverride;
+export type Pronunciation = import('../../../shared/voice-direction').Pronunciation;
+export type LibraryVoice = import('../../../modules/director/narration/elevenlabs').LibraryVoice;
+export type ElevenSubscription = import('../../../modules/director/narration/elevenlabs').ElevenSubscription;
+export type VoiceCapabilities = import('../../../modules/director/narration/providers').VoiceCapabilities;
+export interface PronunciationCheck {
+  heard: string;
+  missing: string[];
+  score: number;
+}
+export interface ProvidersStatus {
+  elevenlabs: { configured: boolean; model: string; outputFormat: string; usdPer1k: number; models: Array<{ id: string; name: string; note: string; creditsPerChar: number }>; subscription?: ElevenSubscription; error?: string };
+  openai: { configured: boolean };
+  azure: { configured: boolean };
+  chatterbox: { installed: boolean };
+  usage: Array<{ provider: string; chars: number; credits: number; requests: number }>;
+}
+export interface CostEstimate {
+  usd: number;
+  credits: number | null;
+  chars: number;
+}
+export interface NarrationSegmentView {
+  sceneId: string;
+  pos: number;
+  index: number;
+  text: string;
+  spoken: string;
+  role: NarrationSegment['role'];
+  emphasis: string[];
+  userEmphasis: boolean;
+  pauseAfterMs: number;
+  rate: number;
+  energy: number;
+  emotion: SegmentOverride['emotion'];
+  take: number;
+  instruction: string;
+  override: SegmentOverride | null;
+  key: string;
+  ready: boolean;
+  audio: string | null;
+  durationSec: number | null;
+  chars: number;
+  history: Array<{ key: string; take: number; text: string; voice: string; at: string; audio: string; durationSec: number | null }>;
+}
+export interface NarrationData {
+  voice: string;
+  voiceEntry: VoiceEntry | null;
+  provider: { name: string; capabilities: VoiceCapabilities };
+  speed: number;
+  style: VoiceStyle;
+  language: 'es' | 'en';
+  pronunciations: Pronunciation[];
+  allowPaid: boolean;
+  busy: boolean;
+  segments: NarrationSegmentView[];
+  missing: { count: number; chars: number; cost: CostEstimate | null };
+  totalCost: CostEstimate | null;
+  full: string | null;
+}
 export interface VoiceSample {
   audio: string;
   durationSec: number;
@@ -102,6 +162,7 @@ export interface VideoRequest {
   voice: string | null;
   voiceSpeed: number;
   voiceStyle: VoiceStyle;
+  pronunciations?: Pronunciation[];
   allowPaid: boolean;
   intensity: Intensity;
   music: boolean;
@@ -113,13 +174,42 @@ export interface VideoRequest {
   subtitles: boolean;
   verbatim: boolean;
   concept?: Concept | null;
+  /** Dirección creativa (mezcla de estilos); null = `style` (o «auto»). */
+  direction?: Direction | null;
 }
 export type Concept = import('../../../shared/storyboard').Concept;
+export type Direction = import('../../../shared/storyboard').Direction;
+export type StyleDimension = import('../../../shared/storyboard').StyleDimension;
+
+export interface StyleOption {
+  id: string;
+  name: string;
+  family: string;
+  description: string;
+  bestFor: string;
+  custom: boolean;
+  available: boolean;
+  palette: Record<string, string> | null;
+  inverted: Record<string, string> | null;
+  traits: { pace: string; density: string; depth: string; texture: string; motion: string; transitions: string[]; captions: string };
+  look?: StyleLook;
+  direction?: Direction;
+}
+
+export interface DirectionProposal {
+  analysis: { topic: string; audience: string; goal: string; infoType: string; tone: string; material: string } | null;
+  recommended: Direction;
+  alternatives: Direction[];
+  recent: string[];
+  source: 'llm' | 'offline';
+}
 
 export interface DirectorOptions {
   formats: Array<{ id: VideoFormat; name: string; detail: string }>;
   durations: number[];
-  styles: Array<{ id: string; name: string; description: string; available: boolean; palette: Record<string, string> | null; look?: StyleLook }>;
+  styles: StyleOption[];
+  dimensions: Array<{ id: StyleDimension; name: string }>;
+  fonts: Array<{ id: string; name: string }>;
   intensities: Array<{ id: Intensity; name: string; detail: string }>;
   languages: Array<{ id: 'es' | 'en'; name: string }>;
   voices: VoiceEntry[];
@@ -158,6 +248,8 @@ export interface DirectorScene {
   layers: Layer[];
   cueShift: number;
   voiceTake: number;
+  /** Estilo secundario de la dirección para esta escena (null = principal). */
+  look?: string | null;
   visual: { emphasis: string | null; items: string[]; series: number[]; value: number | null; prefix: string | null; suffix: string | null; label: string | null; source: string | null; assetQuery: string | null };
   camera: string;
   transition: string;
@@ -180,6 +272,7 @@ export interface DirectorStoryboard {
   brief: { objective: string; audience: string; keyMessage: string; tone: string };
   hook: string;
   style: string;
+  direction?: Direction | null;
   motif?: Motif | null;
   scenes: DirectorScene[];
 }
@@ -213,9 +306,21 @@ export const director = {
   preview: (id: string) => req<PreviewData>(`/api/director/projects/${id}/preview`, { method: 'POST' }),
   openFolder: (id: string) => req(`/api/director/projects/${id}/open-folder`, { method: 'POST' }),
   concepts: (body: VideoRequest) => req<{ concepts: Concept[]; recommended: number }>('/api/director/concepts', jsonPost(body)),
+  proposeDirection: (body: VideoRequest) => req<DirectionProposal>('/api/director/direction', jsonPost(body)),
+  saveStyle: (body: { name: string; description?: string; direction: Direction }) => req<{ style: { id: string }; styles: StyleOption[] }>('/api/director/styles', jsonPost(body)),
+  deleteStyle: (id: string) => req<{ styles: StyleOption[] }>(`/api/director/styles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   voices: () => req<{ voices: VoiceEntry[]; defaults: { es: string; en: string }; sample: { es: string; en: string } }>('/api/director/voices'),
   voiceSample: (body: { voice: string; speed: number; language: 'es' | 'en'; style: VoiceStyle; text?: string; projectId?: string; allowPaid?: boolean }) => req<VoiceSample>('/api/director/voice-sample', jsonPost(body)),
-  regenerateNarration: (id: string, body: { voice: string; voiceSpeed: number; voiceStyle: VoiceStyle; allowPaid: boolean; render?: boolean }) => req<{ ok: true }>(`/api/director/projects/${id}/narration`, jsonPost(body)),
+  regenerateNarration: (id: string, body: { voice: string; voiceSpeed: number; voiceStyle: VoiceStyle; allowPaid: boolean; render?: boolean; pronunciations?: Pronunciation[] }) => req<{ ok: true }>(`/api/director/projects/${id}/narration`, jsonPost(body)),
+  providers: () => req<ProvidersStatus>('/api/director/providers'),
+  narration: (id: string) => req<NarrationData>(`/api/director/projects/${id}/narration`),
+  narrationSegment: (id: string, body: { sceneId: string; pos: number; text?: string; override?: SegmentOverride; newTake?: boolean; take?: number; render?: boolean; verify?: boolean; allowPaid?: boolean }) =>
+    req<{ segment: NarrationSegmentView; check: PronunciationCheck | null }>(`/api/director/projects/${id}/narration/segment`, jsonPost(body)),
+  narrationFull: (id: string) => req<{ audio: string; durationSec: number }>(`/api/director/projects/${id}/narration/full`, jsonPost({})),
+  elevenLibrary: (q: { language?: string; accent?: string; gender?: string; search?: string }) =>
+    req<{ voices: LibraryVoice[] }>(`/api/director/elevenlabs/library?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as Array<[string, string]>)}`),
+  elevenAccents: (language = 'es') => req<{ accents: Array<{ accent: string; name: string }> }>(`/api/director/elevenlabs/accents?language=${language}`),
+  elevenAddVoice: (body: { publicOwnerId: string; voiceId: string; name: string }) => req<{ voice: string }>('/api/director/elevenlabs/voices', jsonPost(body)),
   /** Devuelve una URL de objeto con el WAV de muestra de la voz. */
   async previewVoice(voice: string, speed: number, language: 'es' | 'en', style?: VoiceStyle, allowPaid = false): Promise<string> {
     const r = await fetch('/api/director/voice-preview', jsonPost({ voice, speed, language, style, allowPaid }));
@@ -272,7 +377,10 @@ export function subscribe(fn: (e: ServerEvent) => void): () => void {
   return () => es.close();
 }
 
-export const fmtDuration = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+export const fmtDuration = (s: number) => {
+  const t = Math.round(s);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
 export const fmtSize = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 
 export interface StyleLook {
@@ -280,8 +388,9 @@ export interface StyleLook {
   displayWeight: number;
   transform: 'none' | 'uppercase';
   tracking: number;
-  emphasis: 'marker' | 'block' | 'glow' | 'italic';
-  captions: 'pill' | 'block' | 'terminal' | 'lower';
+  emphasis: 'marker' | 'block' | 'glow' | 'italic' | 'underline' | 'outline' | 'swap' | 'highlight';
+  captions: string;
   label: string;
   radius: number;
+  align?: 'left' | 'center';
 }

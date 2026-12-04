@@ -16,8 +16,14 @@ const DAY_KEYS = [
 const HOURS = [9, 11, 13, 15, 17];
 
 /** Día y franja de una cita a partir de su texto («Mar 10:00 Corte»); si no los trae, reparto fijo. */
-export function placeAppointment(text: string, i: number): { day: number; slot: number; time: string | null; label: string } {
-  const words = text.split(/\s+/);
+/**
+ * Estado de la cita por prefijo: «✕ » o «x » = cancelada, «? » = no se presentó (hueco vacío); sin prefijo = confirmada.
+ */
+export type AppointmentStatus = 'ok' | 'cancelled' | 'noshow';
+
+export function placeAppointment(text: string, i: number): { day: number; slot: number; time: string | null; label: string; status: AppointmentStatus } {
+  const st: AppointmentStatus = /^(✕|x)\s/i.test(text) ? 'cancelled' : /^\?\s/.test(text) ? 'noshow' : 'ok';
+  const words = text.replace(/^(✕|x|\?)\s+/i, '').split(/\s+/);
   let day = -1;
   let time: string | null = null;
   const rest: string[] = [];
@@ -31,7 +37,7 @@ export function placeAppointment(text: string, i: number): { day: number; slot: 
   }
   const hour = time ? Number(time.slice(0, 2)) : null;
   const slot = hour === null ? (i * 2 + 1) % HOURS.length : HOURS.reduce((best, h, k) => (Math.abs(h - hour) < Math.abs(HOURS[best]! - hour) ? k : best), 0);
-  return { day: day >= 0 ? day : (i * 2 + 1) % 5, slot, time, label: rest.join(' ') || text };
+  return { day: day >= 0 ? day : (i * 2 + 1) % 5, slot, time, label: rest.join(' ') || text, status: st };
 }
 
 /**
@@ -47,7 +53,7 @@ export const Calendar: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
   const v = scene.visual;
   const outline = style.surface.kind === 'outline';
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const reminder = plan.extra.find((x) => x.key === 'reminder');
   const card = { x: content.x, y: content.y + band.height + 30 * u, w: content.w - (outline ? 12 * u : 0), h: 0 };
   // Si hay recordatorio, el calendario deja sitio debajo para la notificación
@@ -60,6 +66,9 @@ export const Calendar: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
   // Citas ocupadas en la misma celda se apilan desplazadas
   const placed = v.items.map((t, i) => placeAppointment(t, i));
   const rem = reminder ? progress(frame, reminder.frame, reminder.frame + 10) : 0;
+  // «✕ texto» en el rótulo = recordatorio que NO se envió
+  const notSent = /^(✕|x)\s/i.test(v.label ?? '');
+  const reminderText = (v.label ?? '').replace(/^(✕|x)\s+/i, '');
   return (
     <>
       <Headline text={scene.onScreenText} emphasis={v.emphasis} top={content.y} left={content.x} width={content.w} size={band.size} />
@@ -97,9 +106,9 @@ export const Calendar: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
                 height: rowH - 12 * u,
                 padding: 10 * u,
                 boxSizing: 'border-box',
-                backgroundColor: i % 2 === 0 ? p.primary : highlightColor(style),
-                color: i % 2 === 0 ? p.onPrimary : p.ink,
-                border: outline ? `${4 * u}px solid ${p.ink}` : 'none',
+                backgroundColor: a.status === 'ok' ? (i % 2 === 0 ? p.primary : highlightColor(style)) : a.status === 'cancelled' ? p.surface : 'transparent',
+                color: a.status === 'ok' ? (i % 2 === 0 ? p.onPrimary : p.ink) : p.muted,
+                border: a.status === 'noshow' ? `${3 * u}px dashed ${p.ink}88` : outline ? `${4 * u}px solid ${p.ink}` : 'none',
                 borderRadius: uiRadius(style, u, 0.3),
                 boxShadow: outline ? `${6 * u}px ${6 * u}px 0 ${p.ink}` : 'none',
                 opacity: Math.min(1, e * 1.5),
@@ -107,7 +116,10 @@ export const Calendar: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
               }}
             >
               {a.time && <div style={{ fontFamily: style.fonts.label, fontWeight: 700, fontSize: 20 * u, opacity: 0.85 }}>{a.time}</div>}
-              <div style={{ ...bodyType(style, 22 * u), color: 'inherit', lineHeight: 1.05, marginTop: 4 * u }}>{a.label}</div>
+              <div style={{ ...bodyType(style, 22 * u), color: 'inherit', lineHeight: 1.05, marginTop: 4 * u, textDecoration: a.status === 'cancelled' ? 'line-through' : undefined }}>{a.label}</div>
+              {a.status !== 'ok' && (
+                <div style={{ fontFamily: style.fonts.label, fontWeight: 700, fontSize: 18 * u, color: p.primary, marginTop: 4 * u, textTransform: 'uppercase' }}>{a.status === 'cancelled' ? (lang === 'es' ? 'Cancelada' : 'Cancelled') : lang === 'es' ? 'No llegó' : 'No-show'}</div>
+              )}
             </div>
           );
         })}
@@ -134,11 +146,11 @@ export const Calendar: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
           }}
         >
           <div style={{ flex: 'none', width: 70 * u, height: 70 * u, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: p.primary, borderRadius: style.radius ? '50%' : 0 }}>
-            <Icon name="bell" size={42 * u} color={p.onPrimary} stroke={2.4} />
+            <Icon name={notSent ? 'cross' : 'bell'} size={42 * u} color={p.onPrimary} stroke={2.4} />
           </div>
           <div>
-            <div style={{ ...labelType(style, 22 * u), color: p.primary }}>{lang === 'es' ? 'Recordatorio enviado' : 'Reminder sent'}</div>
-            <div style={{ ...bodyType(style, 32 * u), color: p.background, marginTop: 4 * u }}>{v.label}</div>
+            <div style={{ ...labelType(style, 22 * u), color: p.primary }}>{notSent ? (lang === 'es' ? 'Recordatorio no enviado' : 'Reminder not sent') : lang === 'es' ? 'Recordatorio enviado' : 'Reminder sent'}</div>
+            <div style={{ ...bodyType(style, 32 * u), color: p.background, marginTop: 4 * u, textDecoration: notSent ? 'line-through' : undefined, opacity: notSent ? 0.7 : 1 }}>{reminderText}</div>
           </div>
         </div>
       )}

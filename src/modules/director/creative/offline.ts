@@ -1,4 +1,5 @@
-import { resolveTransition, STYLES } from '../../../shared/director-styles';
+import { resolveTransition } from '../../../shared/director-styles';
+import { resolveMainStyle } from '../style-registry';
 import { StoryboardSchema, type Storyboard, type VideoRequest } from '../../../shared/storyboard';
 import type { CreativeBrief, CreativeDirector } from './director';
 import type { Script, ScriptGenerator } from './script';
@@ -49,7 +50,7 @@ export class OfflineCreative implements CreativeDirector, ScriptGenerator, Story
 
   async storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard> {
     const cycle = ['kinetic-title', 'checklist', 'kinetic-title', 'process'] as const;
-    const allowed = STYLES[req.style].transitions.filter((t) => t !== 'zoom' && t !== 'fade');
+    const allowed = resolveMainStyle(req).transitions.filter((t) => t !== 'zoom' && t !== 'fade');
     const transitions = allowed.length ? allowed : (['cut'] as const);
     const scenes = script.beats.map((b, i) => {
       const isLast = i === script.beats.length - 1;
@@ -65,6 +66,7 @@ export class OfflineCreative implements CreativeDirector, ScriptGenerator, Story
         series: [],
         inverted: isLast,
         layers: [],
+        look: null,
         value: null,
         prefix: null,
         suffix: null,
@@ -72,7 +74,7 @@ export class OfflineCreative implements CreativeDirector, ScriptGenerator, Story
         source: null,
         assetQuery: null,
         camera: 'push-in' as const,
-        transition: isLast ? resolveTransition(STYLES[req.style], 'fade') : transitions[i % transitions.length]!,
+        transition: isLast ? resolveTransition(resolveMainStyle(req), 'fade') : transitions[i % transitions.length]!,
         sfx: i === 0 ? ('none' as const) : ('whoosh' as const),
       };
     });

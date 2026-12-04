@@ -24,7 +24,7 @@ export const Query: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene, la
   const rows = scene.visual.items.slice(1);
   const typedAt = plan.extra.find((x) => x.key === 'typed')!.frame;
   const answerAt = plan.extra.find((x) => x.key === 'answer')!.frame;
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const win = { x: content.x, y: content.y + band.height + 20 * u, w: content.w - (outline ? 12 * u : 0), h: 0 };
   win.h = content.y + content.h - win.y - 10 * u;
   const enter = useEnter(0);

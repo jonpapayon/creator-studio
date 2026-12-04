@@ -16,7 +16,7 @@ export const DataScatter: React.FC<{ scene: Scene }> = ({ scene }) => {
   const { u, content, vertical } = layout;
   const p = style.palette;
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const area = { x: content.x, y: content.y + band.height + 20 * u, w: content.w, h: content.y + content.h - (content.y + band.height + 20 * u) };
   const spots = scatterSpots(scene.visual.items.length, index + 1);
   const cardW = (vertical ? 0.46 : 0.3) * area.w;

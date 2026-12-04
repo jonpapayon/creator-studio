@@ -30,6 +30,28 @@ function synthRaw(type: Exclude<SfxType, 'none'>, fs: number): Float32Array {
     }
     return out;
   }
+  if (type === 'error') {
+    // Alerta de error de interfaz: dos pitidos cortos descendentes (onda cuadrada suavizada), sin estridencia
+    const beep = 0.085;
+    const gap = 0.045;
+    const n = Math.round((beep * 2 + gap) * fs);
+    const out = new Float32Array(n);
+    let lp = 0;
+    let phase = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / fs;
+      const second = t >= beep + gap;
+      const local = second ? t - beep - gap : t;
+      const on = local < beep && (second || t < beep);
+      const f = second ? 330 : 440;
+      phase = (phase + f / fs) % 1;
+      const sq = phase < 0.5 ? 1 : -1;
+      lp += 0.18 * ((on ? sq : 0) - lp);
+      const env = on ? Math.min(1, local / 0.004) * Math.min(1, (beep - local) / 0.012) : 0;
+      out[i] = lp * env * 0.6;
+    }
+    return out;
+  }
   if (type === 'pop') {
     const n = Math.round(0.09 * fs);
     const out = new Float32Array(n);
@@ -110,11 +132,48 @@ export function sfxLead(type: Exclude<SfxType, 'none'>): number {
 }
 
 /** Ganancia relativa de cada efecto (dB) sobre el volumen general de efectos. */
-export const SFX_TRIM: Record<Exclude<SfxType, 'none'>, number> = { whoosh: -2, pop: 1, tick: 0, notify: 0, click: -1, impact: 1, rise: -3 };
+export const SFX_TRIM: Record<Exclude<SfxType, 'none'>, number> = { whoosh: -2, pop: 1, tick: 0, notify: 0, click: -1, impact: 1, rise: -3, error: 1 };
 
 /** Suma un efecto en la pista a partir de `atSec`, con ganancia en dB. */
 export function addAt(track: Float32Array, clip: Float32Array, atSec: number, fs: number, gainDb: number): void {
   const g = 10 ** (gainDb / 20);
   const start = Math.max(0, Math.round(atSec * fs));
   for (let i = 0; i < clip.length && start + i < track.length; i++) track[start + i]! += clip[i]! * g;
+}
+
+/**
+ * Carácter del efecto según el estilo: limpio (tal cual), contundente (saturación suave), analógico
+ * (cinta: paso bajo, ondulación y ruido de fondo), glitch (muestreo y resolución reducidos) o suave
+ * (filtrado y ataque redondeado). Determinista.
+ */
+export function characterizeSfx(x: Float32Array, character: 'clean' | 'punchy' | 'analog' | 'glitch' | 'soft', fs: number): Float32Array {
+  if (character === 'clean') return x;
+  const y = new Float32Array(x.length);
+  let lp = 0;
+  let hold = 0;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i]!;
+    switch (character) {
+      case 'punchy':
+        y[i] = Math.tanh(v * 2.2) / Math.tanh(2.2);
+        break;
+      case 'analog': {
+        const wow = 1 + 0.004 * Math.sin((2 * Math.PI * 5 * i) / fs);
+        lp += 0.28 * wow * (v - lp);
+        y[i] = lp + rnd() * 0.003;
+        break;
+      }
+      case 'glitch':
+        if (i % 5 === 0) hold = Math.round(v * 16) / 16;
+        y[i] = hold;
+        break;
+      case 'soft':
+        lp += 0.16 * (v - lp);
+        y[i] = lp * Math.min(1, i / (0.012 * fs));
+        break;
+    }
+  }
+  return y;
 }

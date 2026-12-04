@@ -22,7 +22,7 @@ export const DataConverge: React.FC<{ scene: Scene }> = ({ scene }) => {
   const lock = plan.extra.find((x) => x.key === 'lock')!.frame;
   const items = scene.visual.items;
   const n = items.length;
-  const headSize = headlineSize(scene.onScreenText, u, vertical ? 84 : 72, 56);
+  const headSize = headlineSize(scene.onScreenText, u, vertical ? 84 : 72, 56, layout.hs);
   const area = { x: content.x, y: content.y + 40 * u, w: content.w, h: content.h - 330 * u };
   const c = { x: area.x + area.w / 2, y: area.y + area.h * 0.5 - 10 * u };
   const spots = scatterSpots(n, index); // misma semilla que la escena dispersa anterior (índice − 1 + 1)

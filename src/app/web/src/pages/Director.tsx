@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type Concept, director, type DirectorOptions, type VideoRequest, type StyleLook } from '../api';
+import { DirectionPicker } from './DirectionPicker';
 
 const EXAMPLES = [
   { label: 'Por qué el cielo es azul', prompt: 'Explica por qué el cielo es azul de día y rojo al atardecer, para curiosos sin formación científica.' },
@@ -45,7 +46,8 @@ export function Director() {
   if (error && !opts) return <div className="error">{error}</div>;
   if (!opts || !form) return <p className="muted">Cargando…</p>;
 
-  const style = opts.styles.find((s) => s.id === form.style);
+  const style = opts.styles.find((s) => s.id === (form.direction?.base ?? form.style));
+  const styleLabel = form.direction ? (form.direction.name ?? [form.direction.base, ...form.direction.blend.map((b) => b.style)].map((id) => opts.styles.find((s) => s.id === id)?.name ?? id).join(' × ')) : form.style === 'auto' ? 'Automática (la propone el Director)' : style?.name;
   const pal = style?.palette ?? {};
   const promptOk = form.prompt.trim().length >= 8;
   const voiceId = form.voice ?? opts.defaultVoice[form.language];
@@ -162,27 +164,7 @@ export function Director() {
             </div>
           </div>
 
-          <div className="field">
-            <label>Estilo visual</label>
-            <div className="options two">
-              {opts.styles.map((s) => (
-                <button key={s.id} type="button" disabled={!s.available} className={`option ${form.style === s.id ? 'sel' : ''}`} onClick={() => s.available && set('style', s.id)}>
-                  <div className="row" style={{ justifyContent: 'space-between', marginBottom: 4 }}>
-                    <b style={{ margin: 0 }}>{s.name}</b>
-                    {!s.available && <span className="tag">Próximamente</span>}
-                  </div>
-                  <span className="muted">{s.description}</span>
-                  {s.palette && (
-                    <span className="swatches">
-                      {[...new Set(['background', 'ink', 'primary', 'accent', 'secondary'].map((k) => s.palette![k]))].map((c) => (
-                        <i key={c} style={{ background: c }} />
-                      ))}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+          <DirectionPicker opts={opts} form={form} onChange={(patch) => setForm((f) => (f ? { ...f, ...patch } : f))} onStyles={(styles) => setOpts((o) => (o ? { ...o, styles } : o))} />
 
           <div className="field">
             <label>Idioma y voz</label>
@@ -323,7 +305,7 @@ export function Director() {
           <dl className="summary">
             <dt>Formato</dt><dd>{form.format} · {opts.formats.find((f) => f.id === form.format)?.detail.split('·')[0]}</dd>
             <dt>Duración</dt><dd>{form.durationSec} s</dd>
-            <dt>Estilo</dt><dd>{style?.name}</dd>
+            <dt>Dirección</dt><dd>{styleLabel}</dd>
             <dt>Voz</dt><dd>{voiceName} · ×{form.voiceSpeed.toFixed(2)}</dd>
             <dt>Audio</dt><dd>{[form.music && (form.musicMode === 'synth' || opts.musicTracks === 0 ? 'música sintetizada' : 'música'), form.sfx && 'efectos', 'voz'].filter(Boolean).join(' + ')}</dd>
           </dl>

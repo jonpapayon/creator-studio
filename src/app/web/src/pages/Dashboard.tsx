@@ -1,95 +1,67 @@
 import React, { useEffect, useState } from 'react';
-import { api, director, fmtDuration, STAGES, subscribe, type DirectorState, type Health, type ProjectListItem } from '../api';
-
-const STATUS: Record<ProjectListItem['status'], string> = { queued: 'En cola', processing: 'Procesando', done: 'Terminado', failed: 'Error' };
+import { api, type Health } from '../api';
+import { useLibrary } from './Library';
+import { VideoCard } from './VideoCard';
 
 export function Dashboard() {
-  const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
+  const items = useLibrary();
   const [health, setHealth] = useState<Health | null>(null);
-  const [generated, setGenerated] = useState<DirectorState[]>([]);
-  const load = () => {
-    api.projects().then(setProjects).catch(() => setProjects([]));
-    director.projects().then(setGenerated).catch(() => setGenerated([]));
-  };
   useEffect(() => {
-    load();
     api.health().then(setHealth).catch(() => null);
-    return subscribe((e) => {
-      if (e.type === 'stage-done' || e.type === 'project-done' || e.type === 'project-failed' || e.type === 'queue') load();
-      if (e.type === 'director' && (e.kind === 'done' || e.kind === 'failed')) load();
-    });
   }, []);
-  const done = projects?.filter((p) => p.status === 'done') ?? [];
-  const active = projects?.filter((p) => p.status === 'processing' || p.status === 'queued') ?? [];
-  const failed = projects?.filter((p) => p.status === 'failed') ?? [];
+  const done = items?.filter((p) => p.status === 'done').length ?? 0;
+  const active = items?.filter((p) => p.status === 'processing' || p.status === 'queued') ?? [];
+  const failed = items?.filter((p) => p.status === 'failed').length ?? 0;
+  // En curso primero, luego los más recientes
+  const recent = items ? [...active, ...items.filter((i) => !active.includes(i))].slice(0, 8) : [];
 
   return (
     <>
-      <h1>Tus videos</h1>
-      <p className="sub">Graba con tu teléfono, suelta el archivo y recibe el video editado.</p>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <div>
+          <h1>Tus videos</h1>
+          <p className="sub" style={{ marginBottom: 0 }}>Escribe una idea y el AI Video Director la convierte en video, o sube una grabación para editarla.</p>
+        </div>
+        <div className="row">
+          <a className="btn gold" href="#/director">+ Nuevo video con IA</a>
+          <a className="btn ghost" href="#/nuevo">Subir grabación</a>
+        </div>
+      </div>
+
+      <div className="stats" style={{ margin: '22px 0 6px' }}>
+        <a className="stat link" href="#/videos"><b>{done}</b><span className="muted">terminados</span></a>
+        <div className="stat"><b>{active.length}</b><span className="muted">en proceso</span></div>
+        {failed > 0 && <div className="stat"><b>{failed}</b><span className="muted">con errores</span></div>}
+      </div>
+
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <h2>Recientes</h2>
+        {items && items.length > 0 && <a className="seeall" href="#/videos">Ver los {items.length} videos →</a>}
+      </div>
+      {items === null && <p className="muted">Cargando…</p>}
+      {items?.length === 0 && (
+        <div className="card row" style={{ justifyContent: 'space-between' }}>
+          <span className="muted">Aún no hay videos. Crea uno a partir de una idea, sin grabar.</span>
+          <a className="btn gold" href="#/director">Crear el primero</a>
+        </div>
+      )}
+      <div className="vgrid">
+        {recent.map((i) => <VideoCard key={i.key} item={i} />)}
+      </div>
+      {items && items.length > recent.length && (
+        <div style={{ textAlign: 'center', marginTop: 22 }}>
+          <a className="btn ghost" href="#/videos">Ver toda la biblioteca ({items.length})</a>
+        </div>
+      )}
+
       {health && (
-        <div className="health" style={{ marginBottom: 18 }}>
+        <div className="health" style={{ marginTop: 36 }}>
           <span className={`pill ${health.whisper ? 'done' : 'failed'}`}>Whisper {health.whisperModel}</span>
           <span className={`pill ${health.stock ? 'done' : 'queued'}`}>{health.stockProvider === 'pexels' ? 'Pexels' : 'Pixabay'} {health.stock ? 'conectado' : 'sin API key'}</span>
           <span className={`pill ${health.faceDetector ? 'done' : 'queued'}`}>Detección de rostro</span>
           <span className={`pill ${health.musicTracks ? 'done' : 'queued'}`}>{health.musicTracks} pista(s) de música</span>
         </div>
       )}
-      <div className="stats">
-        <div className="stat"><b>{done.length}</b><span className="muted">terminados</span></div>
-        <div className="stat"><b>{active.length}</b><span className="muted">en proceso</span></div>
-        <div className="stat"><b>{failed.length}</b><span className="muted">con errores</span></div>
-      </div>
-
-      <h2>Generados con AI Video Director</h2>
-      {generated.length === 0 ? (
-        <div className="card row" style={{ justifyContent: 'space-between' }}>
-          <span className="muted">Crea un video explicativo completo a partir de una idea, sin grabar.</span>
-          <a className="btn gold" href="#/director">Probar AI Video Director</a>
-        </div>
-      ) : (
-        <div className="grid">
-          {generated.slice(0, 6).map((g) => (
-            <a key={g.id} className="card link" href={`#/director/${g.id}`}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <h3>{g.title}</h3>
-                <span className={`pill ${g.status}`}>{STATUS[g.status]}</span>
-              </div>
-              <div className="muted">{new Date(g.createdAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-              {g.result && <div className="muted" style={{ marginTop: 8 }}>{fmtDuration(g.result.durationSec)} · {g.result.width}×{g.result.height}</div>}
-              {g.status === 'processing' && <div className="muted" style={{ marginTop: 8 }}>{g.detail}</div>}
-              {g.error && <div className="warn">{g.error.slice(0, 120)}</div>}
-            </a>
-          ))}
-        </div>
-      )}
-
-      <h2>Proyectos recientes</h2>
-      {projects === null && <p className="muted">Cargando…</p>}
-      {projects?.length === 0 && (
-        <div className="card">
-          <h3>Aún no hay proyectos</h3>
-          <p className="muted">Crea uno nuevo o copia un video en <code>videos/pendientes</code> con el modo watch activo.</p>
-          <a className="btn gold" href="#/nuevo">Crear el primero</a>
-        </div>
-      )}
-      <div className="grid">
-        {projects?.map((p) => {
-          const running = STAGES.find((s) => p.stages[s.id]?.status === 'running');
-          return (
-            <a key={p.id} className="card link" href={`#/proyecto/${p.id}`}>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <h3>{p.name}</h3>
-                <span className={`pill ${p.status}`}>{STATUS[p.status]}</span>
-              </div>
-              <div className="muted">{new Date(p.createdAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-              {p.result && <div className="muted" style={{ marginTop: 8 }}>{fmtDuration(p.result.durationSec)} · {p.result.width}×{p.result.height}</div>}
-              {running && <div className="muted" style={{ marginTop: 8 }}>Etapa: {running.label}</div>}
-              {p.error && <div className="warn">{p.error.slice(0, 120)}</div>}
-            </a>
-          );
-        })}
-      </div>
     </>
   );
 }

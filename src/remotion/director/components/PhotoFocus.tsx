@@ -1,6 +1,7 @@
 import React from 'react';
-import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { displayType, Emphasis, labelType, lerp, progress, useAmp, useEnter, useScene } from '../kit';
+import { StyledImage } from '../treatment';
 import { KineticTitle } from './KineticTitle';
 
 type Image = { file: string; credit: string; width?: number; height?: number };
@@ -68,7 +69,7 @@ const FramedPhoto: React.FC<{ text: string; emphasis: string | null; image: Imag
           ...frameStyle,
         }}
       >
-        <Img src={`${baseUrl}${image.file}`} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter, transform: `scale(${1.14 - 0.1 * t}) translateX(${(t - 0.5) * 3}%)` }} />
+        <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: `scale(${1.14 - 0.1 * t}) translateX(${(t - 0.5) * 3}%)` }} />
         {kind === 'hud' && (
           <>
             <AbsoluteFill style={{ backgroundColor: p.primary, mixBlendMode: 'color', opacity: 0.22 }} />
@@ -127,12 +128,12 @@ const BleedPhoto: React.FC<{ text: string; emphasis: string | null; image: Image
             WebkitMaskImage: 'linear-gradient(180deg, transparent 0%, #000 16%, #000 62%, transparent 100%)',
           }}
         >
-          <Img src={`${baseUrl}${image.file}`} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter, transform: kenBurns }} />
+          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: kenBurns }} />
         </div>
       ) : (
         /* Margen del 6 % para que la deriva de cámara nunca deje ver el borde */
         <div style={{ position: 'absolute', left: -width * 0.03, top: -height * 0.03, width: width * 1.06, height: height * 1.06, overflow: 'hidden', opacity: reveal }}>
-          <Img src={`${baseUrl}${image.file}`} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter, transform: kenBurns }} />
+          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: kenBurns }} />
           <AbsoluteFill style={{ background: shade }} />
         </div>
       )}

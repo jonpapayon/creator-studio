@@ -19,6 +19,12 @@ const TRANSITIONS = [
   { id: 'iris', label: 'Iris (círculo)' },
   { id: 'push', label: 'Empuje lateral' },
   { id: 'bars', label: 'Barras' },
+  { id: 'flash', label: 'Destello' },
+  { id: 'glitch', label: 'Glitch' },
+  { id: 'blur', label: 'Desenfoque' },
+  { id: 'flip', label: 'Giro 3D' },
+  { id: 'tear', label: 'Papel rasgado' },
+  { id: 'film', label: 'Quemado de película' },
 ];
 const CAMERAS = [
   { id: 'push-in', label: 'Acercamiento lento' },
@@ -34,6 +40,7 @@ const SFX = [
   { id: 'notify', label: 'Notificación' },
   { id: 'impact', label: 'Impacto' },
   { id: 'rise', label: 'Subida (antes de revelar)' },
+  { id: 'error', label: 'Error (alerta)' },
 ];
 const STYLES = Object.values(STYLE_SYSTEMS).map((st) => ({ id: st.id, label: st.name, available: true }));
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -176,9 +183,17 @@ export function StoryboardEditor({ id, initial, format, language, onRendering }:
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
           <div className="row">
             <label className="muted" htmlFor="style">Estilo</label>
-            <select id="style" value={draft.style} onChange={(e) => { setDraft({ ...draft, style: e.target.value }); setPreviewStale(true); }}>
+            {/* Con una dirección combinada, cambiar el estilo cambia su base y conserva la mezcla y los looks */}
+            <select id="style" value={draft.direction?.base ?? draft.style} onChange={(e) => { setDraft({ ...draft, style: e.target.value, direction: draft.direction ? { ...draft.direction, base: e.target.value } : null }); setPreviewStale(true); }}>
+              {!STYLES.some((s) => s.id === draft.style) && <option value={draft.style}>{draft.style}</option>}
               {STYLES.map((s) => <option key={s.id} value={s.id} disabled={!s.available}>{s.label}</option>)}
             </select>
+            {draft.direction && (draft.direction.blend.length > 0 || draft.direction.looks.length > 0) && (
+              <span className="muted" title={draft.direction.rationale ?? ''}>
+                {draft.direction.blend.map((b) => ` + ${STYLE_SYSTEMS[b.style]?.name ?? b.style} (${b.dims.length} dim.)`).join('')}
+                {draft.direction.looks.length ? ` · looks: ${draft.direction.looks.map((l) => STYLE_SYSTEMS[l]?.name ?? l).join(', ')}` : ''}
+              </span>
+            )}
           </div>
           <span className="muted">{draft.scenes.length} escenas · {changed.size ? `${changed.size} modificada(s)` : 'sin cambios'}</span>
         </div>
@@ -224,6 +239,7 @@ export function StoryboardEditor({ id, initial, format, language, onRendering }:
             onPreview={() => loadPreview(s.id)}
             onRegenerate={(mode, ins) => regenerate(s.id, mode, ins)}
             motifValue={draft.motif ? (draft.motif.states[s.id] ?? '') : null}
+            looks={draft.direction?.looks ?? []}
             onMotif={(v) => { if (!draft.motif) return; const states = { ...draft.motif.states }; if (v) states[s.id] = v; else delete states[s.id]; setDraft({ ...draft, motif: { ...draft.motif, states } }); setPreviewStale(true); }}
           />
         ))}
@@ -279,8 +295,9 @@ function SceneCard(props: {
   onRegenerate: (mode: 'all' | 'visual', instruction: string) => void;
   motifValue: string | null;
   onMotif: (value: string) => void;
+  looks: string[];
 }) {
-  const { scene: s, index: i, onChange } = props;
+  const { scene: s, index: i, onChange, looks } = props;
   const [regen, setRegen] = useState(false);
   const [mode, setMode] = useState<'all' | 'visual'>('all');
   const [instruction, setInstruction] = useState('');
@@ -379,6 +396,14 @@ function SceneCard(props: {
             <label>Búsqueda de foto (en inglés){s.composition === 'collage' ? ' · opcional' : ''}<input type="text" maxLength={60} value={v.assetQuery ?? ''} onChange={(e) => setVisual({ assetQuery: e.target.value || null })} /></label>
           )}
           <label className="check"><input type="checkbox" checked={s.inverted} onChange={(e) => onChange((x) => ({ ...x, inverted: e.target.checked }))} /> Escena en negativo (fondo oscuro)</label>
+          {looks.length > 0 && (
+            <label>Look de la escena
+              <select value={s.look ?? ''} onChange={(e) => onChange((x) => ({ ...x, look: e.target.value || null }))}>
+                <option value="">Estilo principal</option>
+                {looks.map((l) => <option key={l} value={l}>{STYLE_SYSTEMS[l]?.name ?? l}</option>)}
+              </select>
+            </label>
+          )}
           <div className="grid-3">
             <label>Transición de entrada
               <select value={i === 0 ? 'cut' : s.transition} disabled={i === 0} onChange={(e) => onChange((x) => ({ ...x, transition: e.target.value }))}>

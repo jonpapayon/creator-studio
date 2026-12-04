@@ -10,7 +10,7 @@ import { LayerStack } from '../layers/LayerView';
 export const Canvas: React.FC<{ scene: Scene; image: TimedScene['image'] }> = ({ scene, image }) => {
   const { layout } = useScene();
   const { u, content, vertical } = layout;
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const area = { x: content.x, y: content.y + band.height + 20 * u, w: content.w, h: content.h - band.height - 20 * u };
   return (
     <>

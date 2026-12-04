@@ -15,7 +15,7 @@ Los trabajos van a la **cola SQLite común**: un único worker procesa los video
 
 API: `GET /api/director/options` · `PUT …/:id/storyboard` · `POST …/:id/scenes/:sceneId/regenerate` · `POST …/:id/preview` (prepara voz y tiempos de las escenas cambiadas y devuelve la línea de tiempo) · `GET …/:id/files/(assets/*|audio/voice.wav)` · · `POST /api/director/voice-preview` · `GET|POST /api/director/projects` · `GET /api/director/projects/:id` (estado, brief, storyboard) · `…/:id/video` · `…/:id/download` · `…/:id/srt` · `POST …/:id/run` · `POST …/:id/open-folder`. El progreso llega por SSE (`/api/events`, eventos `type: "director"`).
 
-Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style explainer-motion|editorial-brutalist|brutalist-signal|digital-systems|documentary` · `--lang es|en` · `--voice Paulina` · `--speed 0.8–1.25` · `--intensity low|medium|high` · `--music-mode auto|library|synth` · `--sfx-volume -18` · `--no-sfx-cues` · `--verbatim` · `--no-music` · `--no-sfx` · `--no-subtitles` · `--offline`. El prompt admite hasta 8000 caracteres (también se puede pasar un archivo con `--prompt-file guion.md`).
+Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style auto|<estilo>|custom-…` (ver «Sistema de estilos») · `--blend` · `--looks` · `--lang es|en` · `--voice Paulina` · `--speed 0.8–1.25` · `--intensity low|medium|high` · `--music-mode auto|library|synth` · `--sfx-volume -18` · `--no-sfx-cues` · `--verbatim` · `--no-music` · `--no-sfx` · `--no-subtitles` · `--offline`. El prompt admite hasta 8000 caracteres (también se puede pasar un archivo con `--prompt-file guion.md`).
 
 ## Voz (Natural Voice Engine)
 
@@ -26,15 +26,23 @@ Opciones: `--format 9:16|1:1|16:9` · `--duration 15|30|45|60` · `--style expla
 
 | Proveedor | Coste | Pausas | Ritmo por frase | Énfasis | Instrucciones | Expresividad | Velocidad en este Mac |
 |---|---|---|---|---|---|---|---|
+| **ElevenLabs** (proveedor premium principal; voces de tu cuenta y de la biblioteca, p. ej. acento mexicano) | **de pago** (créditos: ≈1/carácter, Flash 0,5) | insertadas (v2: `<break>`) | ✓ (speed 0,7–1,2) | ✓ (mayúsculas en v3/v4, solo el marcado por el usuario) | ✓ (etiqueta de interpretación por frase en v3/v4) | ✓ (estabilidad/estilo) | nube |
 | Piper (Aldo, Claude) | gratis, local | insertadas | ✓ | – | – | ruido de generación | ≈0,2 s por s de audio |
 | Chatterbox Multilingual (Aldo, voz de referencia de dominio público) | gratis, local | insertadas | – | – | – | ✓ (exaggeration) | ≈25–30 s por s de audio |
-| Azure (Jorge, Dalia es-MX) | **de pago** (nivel gratuito 0,5 M caracteres/mes) | SSML | ✓ | ✓ (prosodia) | – | – | nube |
+| Azure (Jorge, Dalia es-MX) | **de pago** (nivel gratuito 0,5 M caracteres/mes) | insertadas (`<break>` internas) | ✓ | ✓ (prosodia) | – | – | nube |
 | OpenAI gpt-4o-mini-tts | **de pago** (≈US$0,015/min) | insertadas | ✓ | – | ✓ | por instrucción | nube |
 | macOS `say` | gratis | insertadas | ✓ | ✓ (`[[emph +]]`) | – | – | instantánea |
 
-   Las voces de pago no se usan sin autorización explícita (`allowPaid`: casilla de coste en la interfaz o `--allow-paid`); el coste estimado se muestra antes. Claves en `.env`: `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION`, `OPENAI_API_KEY`.
+   Las voces de pago no se usan sin autorización explícita (`allowPaid`: casilla de coste en la interfaz o `--allow-paid`); el coste estimado se muestra antes. Claves en `.env` (solo servidor; la interfaz nunca las recibe): `ELEVENLABS_API_KEY` (+ opcionales `ELEVENLABS_MODEL`, `ELEVENLABS_OUTPUT_FORMAT`, `ELEVENLABS_USD_PER_1K_CREDITS`), `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION`, `OPENAI_API_KEY`. **Sin respaldo silencioso**: si un proveedor falla (clave, créditos, voz, límite) el error se muestra y no se cambia de voz. Con voz de pago, el pipeline no acelera la narración por su cuenta (regeneraría y cobraría todas las frases): avisa.
+   **Caché por frase** (`cache/tts-seg/`): cada frase se guarda ya procesada con una clave que depende solo de lo que su motor recibe (texto hablado, voz, modelo, ajustes, toma). Editar o regenerar una frase no toca las demás; el editor, la vista previa y el render final usan exactamente los mismos archivos. ElevenLabs recibe el texto de las frases vecinas como contexto de entonación, que no entra en la clave. Uso de pago real (cabecera `character-cost`) en `cache/tts-usage.jsonl`.
 3. **Postproducción por frase** (sin efectos audibles): recorte de silencios internos > 420 ms, nivelación del habla a −20 dBFS RMS (consistencia entre frases), paso alto 75 Hz, −1,5 dB en 280 Hz, +1,5 dB en 3,2 kHz, compresión 2:1 con rodilla suave y fundidos de 4 ms. La mezcla final aplica ducking de la música, −14 LUFS y limitador.
 4. **Duración sin deformar la voz**: ya no se ralentiza la narración para llenar el tiempo pedido. Si sobra, se alargan los planos (máx. 1,5 s por escena, con prioridad a ganchos, frases clave y remate); si falta, el ritmo sube como mucho un 8 %. La pausa entre escenas es la del sentido de la frase y la línea de tiempo, los subtítulos (whisper) y las apariciones sincronizadas se recalculan con la voz real.
+
+**Dirección de voz** (`src/shared/voice-direction.ts`): acento (prioridad: español de México conversacional), personalidad, emoción, formalidad, estilo de narración, rango emocional, energía, pausas y ritmo, con 8 presets (Mexicano conversacional, Comercial profesional, Narrador documental, Explicador educativo, Storytelling, Cinematográfico, Redes sociales con energía, Calma y autoridad). Se guarda en `voiceStyle`; cada proveedor la traduce a lo suyo (ElevenLabs: estabilidad/estilo y etiqueta por frase; OpenAI: instrucción completa).
+
+**Editor de narración** (`#/director/<id>/narracion`): frases editables por separado, con estado (pendiente/generando/lista/error), audio, «Otra toma», texto, dirección por frase (énfasis tocando palabras, emoción, energía, ritmo, pausa después; se guarda en `scene.voiceSegments[pos]`), diccionario de pronunciación del proyecto (`request.pronunciations`, solo afecta a la voz), historial de tomas con comparación antes/después y «Usar esta», generación de las frases que faltan con su coste en créditos/US$ antes de confirmar, narración completa (solo con frases ya generadas) y control con whisper de cada frase nueva.
+
+**Evaluación con audio real**: `node --import tsx scripts/voice-eval.ts --voices <id,id> [--preset mx-conversational] [--allow-paid] [--model eleven_v4]` sintetiza un guion mexicano conversacional, mide palabras perdidas (whisper) y prosodia y deja los WAV en `exports/voice-eval/`.
 
 **Voice Studio** (`#/voces`, o «Voz y narración» en un proyecto: `#/voces?project=<id>`): voces de todos los proveedores con calidad, velocidad, coste y capacidades; velocidad, expresividad, intensidad y pausas; muestra de 10–15 s (texto propio o las primeras frases del guion) con el análisis de cada frase; comparación de varias voces con métricas de prosodia (variación de tono, palabras/s); «Usar en el proyecto y regenerar narración» cambia la voz sin tocar el storyboard ni llamar a la IA (las escenas se vuelven a renderizar porque subtítulos y animaciones siguen a cada palabra).
 
@@ -141,6 +149,39 @@ Además: fondo animado, cámara (push-in/drift), transiciones (cut, fade, slide-
 ## Control de calidad
 
 `checkQuality` (`src/shared/quality.ts`) se ejecuta antes de cada render y en vivo en el editor. Puntúa de 0 a 100 y explica cada problema por escena: palabras que no caben en una línea en móvil, tiempo de lectura insuficiente, contraste WCAG de la paleta (y de la invertida), ortografía básica (tildes frecuentes, palabras repetidas, signos ¿?/¡! sin pareja), elementos que la voz no nombra (entran a ritmo fijo), escenas demasiado cortas para su animación o titulares estáticos de más de 7 s, exceso de titulares («presentación de diapositivas»), poca variedad y desviación de duración. No bloquea el render.
+
+## Sistema de estilos audiovisuales
+
+Un estilo es un **lenguaje completo**, no un filtro: además de paleta y tipografía define composición (alineación y escala del titular, márgenes, desplazamiento del contenido, densidad de información, rejilla), movimiento (resorte, golpe seco, pasos, fundido, rebote elástico, deslizamiento largo, stop motion a dos fotogramas, glitch), cámara en reposo (flotación, cámara en mano, órbita) y golpe de zoom en la palabra clave, profundidad (plano, capas con paralaje, 3D con perspectiva y volumen tipográfico), transiciones propias, textura de cuadro (grano, papel, semitono, líneas, VHS, riso), tratamiento de imagen (duotono, semitono, impresión con registro desplazado, recorte con borde de papel, grano), subtítulos, fondo, ritmo de edición (tempo de pausas y duración típica de plano) y sonido (banda sonora sintetizada y carácter de los efectos). Todo vive como datos en `director-styles.ts` + `styles-extended.ts`; los componentes leen esos tokens.
+
+| Dirección | Estilo(s) | Rasgos que lo distinguen |
+|---|---|---|
+| Editorial / Swiss Design | `swiss-editorial` | rejilla de 6 columnas visible, Inter en caja baja, un solo rojo, escenas rojas a sangre, push como cambio de página, subtítulo tipo pie de foto |
+| Brutalismo contemporáneo | `editorial-brutalist`, `brutalist-signal` | mayúsculas masivas, bloques de color, sombras duras, cortes secos, papel |
+| Documental cinematográfico | `documentary` | foto a sangre, serif sobria, grano, cámara flotante, ritmo pausado |
+| Kinetic Typography | `kinetic-type` | Anton gigante centrada, énfasis hueco, escenas de 1,5–3 s, destellos, golpe de zoom |
+| Comercial premium | `premium-commercial` | Fraunces ligera, énfasis en cursiva, champán, cristal esmerilado, luz que barre, disolvencias con desenfoque, banda cinematográfica |
+| Minimalismo | `minimal` | Inter Light, un punto naranja, márgenes enormes, un elemento por escena, piano |
+| Retro / Analógico | `retro-analog` | papel envejecido, serif setentera + máquina de escribir, franjas de sol y marco de TV, VHS, stop motion, quemado de película, cinta lo-fi |
+| 3D Motion Design | `motion-3d` | escenario con suelo en perspectiva y horizonte, tipografía extruida, cámara que orbita, giro 3D entre escenas |
+| Infografía educativa | `explainer-motion` | lienzo cálido, resortes, diagramas y procesos |
+| Creator / Talking Head | `creator` | subtítulos grandes palabra a palabra con contorno, barra de historias, pegatinas, golpes de zoom, cortes rápidos, bounce |
+| Experimental / Art Direction | `experimental` | Syne recortada, azul Klein + naranja + lima, campos de color, riso, glitch y papel rasgado |
+| Collage y mixed media | `collage-mixed` | kraft, recortes con borde blanco y cinta, tipografías mezcladas, stop motion, papel rasgado |
+| (tecnología y datos) | `digital-systems` | HUD, monoespaciada, líneas de barrido |
+
+«Creator / Talking Head» es la edición de creador sin presentador en cámara (el Director no graba ni recibe vídeo de una persona); combinarlo con metraje propio queda como siguiente paso. El «3D» es CSS/SVG (perspectiva, extrusión, órbita), no un motor 3D.
+
+**Libertad creativa** (`request.style` + `request.direction`):
+- **Automática** (`style: "auto"`, por defecto): el **Art Director** (`creative/art-director.ts`, antes del concepto) analiza tema, audiencia, objetivo, tipo de información, tono, duración y material, recomienda una dirección con dos alternativas y la justifica; no repite por inercia los últimos estilos usados (si repite, lo explica). Sin IA, elige por afinidad de palabras clave, duración y variedad. Se guarda en `direction.json`.
+- **Un estilo**: integrado o personalizado.
+- **Combinar**: `direction = { base, blend: [{ style, dims }], looks, overrides }`. La base decide la composición; de otros estilos se toman dimensiones completas (paleta, tipografía, composición, movimiento, transiciones, textura, imagen, superficies, subtítulos, fondo, ritmo, sonido). Los **looks** son estilos secundarios que el storyboard aplica a escenas concretas (`scene.look`, p. ej. una escena de datos en infografía dentro de un documental): cada escena con look usa su composición, transición y subtítulos.
+- **Direcciones personalizadas**: una mezcla con nombre se guarda en `library/styles/custom-*.json` (API `GET|POST /api/director/styles`, `DELETE /api/director/styles/:id`) y aparece como un estilo más.
+- API de propuesta: `POST /api/director/direction`. CLI: `--style auto|<id>|custom-…`, `--blend creator:typography+motion,retro-analog:texture`, `--looks explainer-motion`.
+
+La línea de tiempo lleva los sistemas de diseño ya resueltos (`timeline.styles`), así que la composición no depende del registro. El generador de storyboard recibe la guía del estilo (o de la mezcla), el ritmo de edición, la densidad y los looks disponibles; el control de calidad avisa de exceso de elementos para estilos de densidad baja y de planos largos en estilos rápidos. Fuentes nuevas (OFL, `@fontsource`): Anton, Fraunces, Syne, Space Mono, Unbounded e Inter Light; la composición carga solo las que usa el video.
+
+**QA visual de estilos:** `npx tsx scripts/director-stills.ts <timeline.json> --styles all` (o una lista, incluidos personalizados).
 
 ## Estilos visuales (`src/shared/director-styles.ts`)
 

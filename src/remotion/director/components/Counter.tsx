@@ -5,7 +5,8 @@ import { displayType, Emphasis, labelType, lerp, progress, useEnter, useScene } 
 
 /** Formato de cifra con separadores del idioma, respetando los decimales del valor. */
 export function formatNumber(v: number, decimals: number, lang: 'es' | 'en' = 'es'): string {
-  return v.toLocaleString(lang === 'es' ? 'es-ES' : 'en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: Math.abs(v) >= 10000 });
+  // Convención mexicana (audiencia principal): 1,000 y 33.3
+  return v.toLocaleString(lang === 'es' ? 'es-MX' : 'en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: Math.abs(v) >= 1000 });
 }
 
 /** Etiqueta y fuente verificable del dato (compartido por contador y barra). */
@@ -46,6 +47,8 @@ export const Counter: React.FC<{ text: string; visual: Visual; lang: 'es' | 'en'
   const display = formatNumber(value * count, decimals, lang);
   const digits = display.length + (visual.suffix?.length ?? 0) * 0.6;
   const numFont: React.CSSProperties = { fontFamily: style.fonts.numeric, fontWeight: style.id === 'documentary' ? 400 : Math.max(700, style.fonts.displayWeight), fontVariantNumeric: 'tabular-nums', display: 'flex', alignItems: 'baseline', color: p.primary };
+  // Las condensadas (Anton) ya son estrechas: con el tracking negativo de las demás, las cifras se montan
+  const condensed = /anton|bebas|oswald/i.test(style.fonts.numeric);
   const affixes = (size: number, children: React.ReactNode) => (
     <>
       {visual.prefix && <span style={{ fontSize: size * 0.5, marginRight: 8 * u }}>{visual.prefix}</span>}
@@ -63,7 +66,7 @@ export const Counter: React.FC<{ text: string; visual: Visual; lang: 'es' | 'en'
         <div style={{ ...displayType(style, 66 * u), opacity: head, transform: `translateY(${(1 - head) * 30 * u}px)` }}>
           <Emphasis text={text} emphasis={visual.emphasis} />
         </div>
-        <div style={{ ...numFont, color: p.ink, fontSize: numSize, lineHeight: 0.86, letterSpacing: -0.06 * numSize }}>{affixes(numSize, display)}</div>
+        <div style={{ ...numFont, color: p.ink, fontSize: numSize, lineHeight: 0.86, letterSpacing: (condensed ? -0.01 : -0.06) * numSize }}>{affixes(numSize, display)}</div>
         <div style={{ height: 34 * u, width: `${bar * 100}%`, backgroundColor: p.primary, border: `${6 * u}px solid ${p.ink}` }} />
         <DataMeta visual={visual} lang={lang} delay={Math.round(0.7 * fps)} />
       </div>
@@ -95,7 +98,7 @@ export const Counter: React.FC<{ text: string; visual: Visual; lang: 'es' | 'en'
             </>
           )}
         </svg>
-        <div style={{ position: 'relative', ...numFont, fontSize: numSize, letterSpacing: (kind === 'hud' ? -0.07 : -0.05) * numSize }}>{affixes(numSize, display)}</div>
+        <div style={{ position: 'relative', ...numFont, fontSize: numSize, letterSpacing: (condensed ? -0.01 : kind === 'hud' ? -0.07 : -0.05) * numSize }}>{affixes(numSize, display)}</div>
       </div>
       <DataMeta visual={visual} lang={lang} align="center" delay={Math.round(0.9 * fps)} />
     </div>

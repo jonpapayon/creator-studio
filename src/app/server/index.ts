@@ -5,6 +5,7 @@
  *   npm run app -- --watch   → además observa videos/pendientes
  * Solo escucha en 127.0.0.1 (no expuesto a la red).
  */
+import { posterFor } from './poster';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -172,6 +173,13 @@ const server = http.createServer(async (req, res) => {
           const p = loadProject(id);
           if (!p.result || !fs.existsSync(p.result.file)) return json(res, 404, { error: 'Sin video' });
           return streamFile(req, res, p.result.file, 'video/mp4');
+        }
+        if (parts[3] === 'poster') {
+          const p = loadProject(id);
+          const poster = p.result ? await posterFor(p.result.file) : null;
+          if (!poster) return json(res, 404, { error: 'Sin miniatura' });
+          res.setHeader('Cache-Control', 'private, max-age=300');
+          return streamFile(req, res, poster, 'image/jpeg');
         }
         if (parts[3] === 'open-folder' && req.method === 'POST') {
           const p = loadProject(id);

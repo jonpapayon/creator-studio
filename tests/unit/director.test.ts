@@ -28,13 +28,15 @@ const scene = (over: Omit<Partial<Scene>, 'visual'> & { visual?: Partial<Scene['
   layers: [],
   cueShift: 0,
   voiceTake: 0,
+  voiceSegments: [],
+  look: null,
   ...over,
   visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, ...over.visual },
 });
 
 describe('VideoRequest', () => {
-  it('aplica valores por defecto: 9:16, 30 s, explainer-motion, español', () => {
-    expect(req).toMatchObject({ format: '9:16', durationSec: 30, style: 'explainer-motion', language: 'es', music: true, subtitles: true });
+  it('aplica valores por defecto: 9:16, 30 s, dirección automática, español', () => {
+    expect(req).toMatchObject({ format: '9:16', durationSec: 30, style: 'auto', direction: null, language: 'es', music: true, subtitles: true });
   });
   it('acepta cualquier duración entera de 10 a 120 s y rechaza el resto', () => {
     expect(VideoRequestSchema.safeParse({ prompt: 'una idea suficiente', durationSec: 63 }).success).toBe(true);
@@ -263,14 +265,14 @@ describe('Render incremental por segmentos', () => {
 describe('Sistemas de estilo', () => {
   it('cada estilo es coherente: transiciones, composiciones y fuentes disponibles', async () => {
     const fs = await import('node:fs');
-    const { COMPOSITIONS, StyleIdSchema } = await import('../../src/shared/storyboard');
+    const { COMPOSITIONS, BUILTIN_STYLE_IDS } = await import('../../src/shared/storyboard');
     const { DIRECTOR_FONT_FILES, STYLES } = await import('../../src/shared/director-styles');
-    expect(Object.keys(STYLES).sort()).toEqual([...StyleIdSchema.options].sort());
+    expect(Object.keys(STYLES).sort()).toEqual([...BUILTIN_STYLE_IDS].sort());
     for (const s of Object.values(STYLES)) {
       expect(s.transitions.length).toBeGreaterThan(0);
       expect([...s.preferred].sort()).toEqual([...COMPOSITIONS].sort());
       expect(s.guide.length).toBeGreaterThan(200);
-      for (const fam of [s.fonts.display, s.fonts.text, s.fonts.label, s.fonts.numeric]) {
+      for (const fam of [s.fonts.display, s.fonts.text, s.fonts.label, s.fonts.numeric, ...(s.fonts.swap ? [s.fonts.swap] : [])]) {
         const first = fam.split(',')[0]!.replace(/'/g, '').trim();
         expect(DIRECTOR_FONT_FILES.some((f) => f.family === first)).toBe(true);
       }
@@ -279,8 +281,8 @@ describe('Sistemas de estilo', () => {
   });
   it('normaliza transiciones no admitidas por el estilo (y la primera escena entra por corte)', async () => {
     const { resolveTransition, STYLES } = await import('../../src/shared/director-styles');
-    expect(resolveTransition(STYLES.documentary, 'slide-up')).toBe('fade');
-    expect(resolveTransition(STYLES['editorial-brutalist'], 'fade')).toBe('cut');
+    expect(resolveTransition(STYLES.documentary!, 'slide-up')).toBe('fade');
+    expect(resolveTransition(STYLES['editorial-brutalist']!, 'fade')).toBe('cut');
     const sb = StoryboardSchema.parse({
       version: 1,
       title: 'T',
@@ -293,7 +295,7 @@ describe('Sistemas de estilo', () => {
     const { timeline } = buildTimeline({ request: { ...req, style: 'editorial-brutalist' }, storyboard: sb, audio, images: new Map() });
     expect(timeline.scenes.map((t) => t.scene.transition)).toEqual(['cut', 'cut', 'wipe']);
     expect(timeline.scenes[0]!.overlapOut).toBe(0);
-    expect(timeline.scenes[1]!.overlapOut).toBe(STYLES['editorial-brutalist'].transitionFrames);
+    expect(timeline.scenes[1]!.overlapOut).toBe(STYLES['editorial-brutalist']!.transitionFrames);
   });
   it('el generador offline produce storyboards válidos con transiciones del estilo', async () => {
     const { STYLES } = await import('../../src/shared/director-styles');
@@ -303,7 +305,7 @@ describe('Sistemas de estilo', () => {
       const brief = await o.brief(r);
       const sb = await o.storyboard(r, brief, await o.script(r, brief));
       expect(sb.style).toBe(style);
-      for (const s of sb.scenes.slice(1)) expect(STYLES[style].transitions).toContain(s.transition);
+      for (const s of sb.scenes.slice(1)) expect(STYLES[style]!.transitions).toContain(s.transition);
     }
   });
 });
@@ -359,7 +361,9 @@ describe('Fase 5 — componentes nuevos', () => {
   it('el calendario coloca las citas por día y hora', async () => {
     const { placeAppointment } = await import('../../src/remotion/director/components/Calendar');
     expect(placeAppointment('Mié 13:00 Tinte', 0)).toMatchObject({ day: 2, time: '13:00', label: 'Tinte' });
-    expect(placeAppointment('Viernes 17h Revisión', 0)).toMatchObject({ day: 4, slot: 4, label: 'Revisión' });
+    expect(placeAppointment('Viernes 17h Revisión', 0)).toMatchObject({ day: 4, slot: 4, label: 'Revisión', status: 'ok' });
+    expect(placeAppointment('✕ Mar 13:00 Consulta', 0)).toMatchObject({ day: 1, time: '13:00', label: 'Consulta', status: 'cancelled' });
+    expect(placeAppointment('? Jue 15:00 Revisión', 0)).toMatchObject({ day: 3, status: 'noshow' });
     const auto = placeAppointment('Consulta', 1);
     expect(auto.day).toBeGreaterThanOrEqual(0);
     expect(auto.time).toBeNull();
@@ -722,7 +726,7 @@ describe('Fase 4 — sistema de diseño común', () => {
       for (const f of [...b.fonts.display.files, ...b.fonts.text.files]) expect(fs.existsSync(`public/${f.file}`)).toBe(true);
     }
     const signal = loadBrand('style:brutalist-signal');
-    expect(signal.colors.gold).toBe(STYLES['brutalist-signal'].palette.primary);
+    expect(signal.colors.gold).toBe(STYLES['brutalist-signal']!.palette.primary);
     expect(signal.name).toBe('JONATAN CONSTANTINO');
     expect(() => loadBrand('style:no-existe')).toThrow();
   });
@@ -735,7 +739,7 @@ describe('Fase 4 — sonido que sigue la estructura', () => {
     const { STYLES } = await import('../../src/shared/director-styles');
     const tl = { fps: 30, motif: { kind: 'counter', position: 'top-right', hideIn: [], states: { s1: 'DÍA 1', s3: 'DÍA 1', s4: 'DÍA 2' } }, scenes: [0, 60, 120, 180].map((f, i) => ({ startFrame: f, scene: { id: `s${i + 1}` } })) } as unknown as import('../../src/shared/storyboard').DirectorTimeline;
     expect(motifChangeTimes(tl)).toEqual([6]);
-    const base = { durationSec: 8, sampleRate: 16000, sound: STYLES['brutalist-signal'].sound, sceneStarts: [0, 2, 4, 6] };
+    const base = { durationSec: 8, sampleRate: 16000, sound: STYLES['brutalist-signal']!.sound, sceneStarts: [0, 2, 4, 6] };
     const flat = synthMusic({ ...base, inverted: [false, false, false, false] });
     const turn = synthMusic({ ...base, inverted: [false, false, true, false], motifChanges: [6] });
     // Energía justo antes del giro (3,2–4 s): la subida la aumenta
@@ -743,5 +747,33 @@ describe('Fase 4 — sonido que sigue la estructura', () => {
     // Relativa a un tramo de referencia (la música se normaliza por pico): antes del giro hay más energía
     const rel = (x: Float32Array) => energy(x, 3.2, 4) / energy(x, 1, 1.8);
     expect(rel(turn[0]!)).toBeGreaterThan(rel(flat[0]!) * 1.2);
+  });
+});
+
+describe('Conectores de capas', () => {
+  it('salen del borde de la caja hacia el destino', async () => {
+    const { edgePoint } = await import('../../src/remotion/director/layers/LayerView');
+    expect(edgePoint({ x: 0, y: 0, w: 100, h: 40 }, 500, 20)).toEqual([100, 20]);
+    expect(edgePoint({ x: 0, y: 0, w: 100, h: 40 }, 50, 500, 5)).toEqual([50, 45]);
+  });
+});
+
+describe('Control de pronunciación', () => {
+  it('detecta palabras omitidas o mal articuladas y tolera cifras y flexiones', async () => {
+    const { comparePronunciation, acceptable } = await import('../../src/modules/director/narration/verify');
+    expect(comparePronunciation('Algunas personas nunca reciben respuesta a tiempo.', 'Algunas personas nunca recibiendo expuesta a tiempo.').missing).toEqual(['reciben', 'respuesta']);
+    expect(comparePronunciation('Con esos tres datos puedes empezar.', 'Unesos tres datos puedes empezar.').missing).toEqual(['con', 'esos']);
+    // whisper escribe cifras donde la voz dijo palabras: no cuenta como error
+    expect(acceptable(comparePronunciation('De cien consultas, treinta y cinco agendan.', 'De 100 consultas, 35 agendas.'))).toBe(true);
+    expect(acceptable(comparePronunciation('Imagina que recibes consultas.', 'Imagina que recibe consultas.'))).toBe(true);
+  });
+  it('Chatterbox divide las frases largas en sus comas', async () => {
+    const { ChatterboxProvider } = await import('../../src/modules/director/narration/providers');
+    const long = 'Haz este ejercicio durante los próximos siete días: registra cuántas personas te contactan, cuántas terminan comprando o agendando y cuántas no regresan o no se presentan, y también cuántas vuelven a escribir después de un mes sin noticias.';
+    const chunks = ChatterboxProvider.chunks(long);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.join(' ')).toBe(long);
+    for (const c of chunks) expect(c.split(/\s+/).length).toBeLessThanOrEqual(34);
+    expect(ChatterboxProvider.chunks('Frase corta de prueba.')).toEqual(['Frase corta de prueba.']);
   });
 });

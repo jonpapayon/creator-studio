@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { StyleSystem } from './director-styles';
 
 /**
  * AI Video Director — contratos de datos.
@@ -19,9 +20,57 @@ export const FORMATS = {
 export const FormatSchema = z.enum(['9:16', '1:1', '16:9']);
 export type VideoFormat = z.infer<typeof FormatSchema>;
 
-/** Estilos con sistema de diseño implementado (ver director-styles.ts). */
-export const StyleIdSchema = z.enum(['explainer-motion', 'editorial-brutalist', 'brutalist-signal', 'digital-systems', 'documentary']);
-export type StyleId = z.infer<typeof StyleIdSchema>;
+/** Estilos integrados (sistemas de diseño completos en director-styles.ts). */
+export const BUILTIN_STYLE_IDS = [
+  'explainer-motion',
+  'editorial-brutalist',
+  'brutalist-signal',
+  'digital-systems',
+  'documentary',
+  'swiss-editorial',
+  'kinetic-type',
+  'premium-commercial',
+  'minimal',
+  'retro-analog',
+  'motion-3d',
+  'creator',
+  'experimental',
+  'collage-mixed',
+] as const;
+export type BuiltinStyleId = (typeof BUILTIN_STYLE_IDS)[number];
+/**
+ * Id de estilo: uno integrado, uno personalizado («custom-…», guardado en library/styles) o «auto»
+ * (en la petición: el Art Director propone la dirección creativa).
+ */
+export const StyleIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{1,48}$/, 'Id de estilo no válido');
+export type StyleId = string;
+
+/** Dimensiones de un estilo que se pueden tomar de otro al combinarlos. */
+export const STYLE_DIMENSIONS = ['palette', 'typography', 'layout', 'motion', 'transitions', 'texture', 'image', 'surfaces', 'captions', 'backdrop', 'rhythm', 'sound'] as const;
+export type StyleDimension = (typeof STYLE_DIMENSIONS)[number];
+
+/**
+ * Dirección creativa: un estilo base, dimensiones tomadas de otros estilos (mezcla real: tipografía de uno,
+ * movimiento de otro…), estilos secundarios que pueden usarse como «look» de escenas concretas y ajustes finos.
+ */
+export const DirectionSchema = z.object({
+  base: StyleIdSchema,
+  blend: z.array(z.object({ style: StyleIdSchema, dims: z.array(z.enum(STYLE_DIMENSIONS)).min(1) })).max(4).default([]),
+  /** Estilos que el storyboard puede usar en escenas concretas (scene.look), p. ej. infografía dentro de un documental. */
+  looks: z.array(StyleIdSchema).max(3).default([]),
+  /** Ajustes finos de color y tipografía (colores #RRGGBB). */
+  overrides: z
+    .object({
+      palette: z.object(Object.fromEntries(['background', 'surface', 'ink', 'muted', 'primary', 'accent', 'secondary', 'onPrimary'].map((k) => [k, z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()])) as Record<'background' | 'surface' | 'ink' | 'muted' | 'primary' | 'accent' | 'secondary' | 'onPrimary', z.ZodOptional<z.ZodString>>).optional(),
+      displayFont: z.string().max(40).optional(),
+      textFont: z.string().max(40).optional(),
+    })
+    .default({}),
+  name: z.string().max(60).optional(),
+  /** Por qué esta dirección (la escribe el Art Director o el usuario). */
+  rationale: z.string().max(600).optional(),
+});
+export type Direction = z.infer<typeof DirectionSchema>;
 
 export const IntensitySchema = z.enum(['low', 'medium', 'high']);
 export type Intensity = z.infer<typeof IntensitySchema>;
@@ -47,12 +96,39 @@ export const ConceptSchema = z.object({
 });
 export type Concept = z.infer<typeof ConceptSchema>;
 
+/** Campos opcionales de dirección de voz (ver shared/voice-direction.ts). */
+export const VoiceDirectionFields = {
+  preset: z.string().max(40).nullable().optional(),
+  accent: z.enum(['es-MX', 'es-419', 'es-ES', 'en-US', 'en-GB']).optional(),
+  personality: z.enum(['warm', 'expert', 'charismatic', 'calm', 'energetic', 'storyteller']).optional(),
+  emotion: z.enum(['neutral', 'warm', 'enthusiastic', 'serious', 'intrigued', 'inspiring', 'empathetic']).optional(),
+  formality: z.enum(['casual', 'neutral', 'formal']).optional(),
+  narrationStyle: z.enum(['conversational', 'commercial', 'documentary', 'educational', 'storytelling', 'cinematic', 'social', 'authoritative']).optional(),
+  model: z.string().regex(/^[\w.-]{1,60}$/).optional(),
+  /** Tempo local en postproducción (no regenera la voz). */
+  tempo: z.number().min(0.85).max(1.3).optional(),
+};
+
+export const PronunciationSchema = z.object({ from: z.string().trim().min(1).max(60), to: z.string().trim().min(1).max(80) });
+
+export const SegmentOverrideSchema = z.object({
+  take: z.number().int().min(0).max(999).nullable().optional(),
+  pauseAfterMs: z.number().min(0).max(3000).nullable().optional(),
+  emphasis: z.array(z.string().max(40)).max(4).nullable().optional(),
+  emotion: z.enum(['neutral', 'warm', 'enthusiastic', 'serious', 'intrigued', 'inspiring', 'empathetic']).nullable().optional(),
+  rate: z.number().min(0.85).max(1.15).nullable().optional(),
+  energy: z.number().min(0).max(1).nullable().optional(),
+});
+
 export const VideoRequestSchema = z.object({
   prompt: z.string().trim().min(8, 'Describe la idea con al menos una frase.').max(8000),
   format: FormatSchema.default('9:16'),
   /** Duración objetivo (s). Cualquier valor de 10 a 120; la interfaz ofrece 15/30/45/60 como atajos. */
   durationSec: z.number().int('La duración va en segundos enteros').min(10, 'Mínimo 10 s').max(120, 'Máximo 120 s').default(30),
-  style: StyleIdSchema.default('explainer-motion'),
+  /** Estilo base, «auto» (el Art Director propone una dirección) o uno personalizado. */
+  style: StyleIdSchema.default('auto'),
+  /** Dirección creativa completa (mezcla de estilos); si existe, manda sobre `style`. */
+  direction: DirectionSchema.nullable().default(null),
   language: z.enum(['es', 'en']).default('es'),
   /** Voz del proveedor TTS (null = la predeterminada del idioma). */
   voice: z.string().nullable().default(null),
@@ -64,8 +140,11 @@ export const VideoRequestSchema = z.object({
       expressiveness: z.number().min(0).max(1).default(0.6),
       intensity: z.number().min(0).max(1).default(0.5),
       pauses: z.enum(['tight', 'natural', 'relaxed']).default('natural'),
+      ...VoiceDirectionFields,
     })
     .default({ expressiveness: 0.6, intensity: 0.5, pauses: 'natural' }),
+  /** Diccionario de pronunciación: cómo decir nombres, marcas o siglas (solo afecta a la voz, no a los subtítulos). */
+  pronunciations: z.array(PronunciationSchema).max(100).default([]),
   /** Autoriza usar una voz de pago (API externa) para este video. */
   allowPaid: z.boolean().default(false),
   intensity: IntensitySchema.default('medium'),
@@ -148,10 +227,10 @@ export const COMPOSITION_LABELS: Record<(typeof COMPOSITIONS)[number], string> =
 };
 export type CompositionType = z.infer<typeof CompositionSchema>;
 
-export const TransitionSchema = z.enum(['cut', 'fade', 'slide-up', 'wipe', 'zoom', 'iris', 'push', 'bars']);
+export const TransitionSchema = z.enum(['cut', 'fade', 'slide-up', 'wipe', 'zoom', 'iris', 'push', 'bars', 'flash', 'glitch', 'blur', 'flip', 'tear', 'film']);
 export type TransitionType = z.infer<typeof TransitionSchema>;
 export const CameraSchema = z.enum(['none', 'push-in', 'drift']);
-export const SfxSchema = z.enum(['none', 'whoosh', 'pop', 'tick', 'notify', 'click', 'impact', 'rise']);
+export const SfxSchema = z.enum(['none', 'whoosh', 'pop', 'tick', 'notify', 'click', 'impact', 'rise', 'error']);
 export type SfxType = z.infer<typeof SfxSchema>;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -215,7 +294,7 @@ export const LayerSchema = z.object({
   exitSec: z.number().min(0).max(30).nullable().default(null),
   /** Movimiento continuo sutil mientras está en pantalla. */
   loop: z.enum(['none', 'float', 'pulse', 'spin', 'drift']).default('none'),
-  sfx: z.enum(['none', 'pop', 'tick', 'click', 'notify', 'whoosh']).default('none'),
+  sfx: z.enum(['none', 'pop', 'tick', 'click', 'notify', 'whoosh', 'error']).default('none'),
 });
 export type Layer = z.infer<typeof LayerSchema>;
 
@@ -274,6 +353,10 @@ export const SceneSchema = z
     cueShift: z.number().min(-2).max(2).default(0),
     /** Toma de voz (cambia la variación de la síntesis de esta escena). */
     voiceTake: z.number().int().min(0).max(20).default(0),
+    /** Ajustes por frase del editor de narración (índice = posición de la frase en la escena). */
+    voiceSegments: z.array(SegmentOverrideSchema.nullable()).max(16).default([]),
+    /** Estilo secundario de la dirección para esta escena (uno de direction.looks); null = estilo principal. */
+    look: StyleIdSchema.nullable().default(null),
     visual: VisualSchema,
     camera: CameraSchema,
     transition: TransitionSchema,
@@ -332,9 +415,11 @@ export const StoryboardSchema = z
     brief: BriefSchema,
     hook: z.string().min(3),
     style: StyleIdSchema,
+    /** Dirección creativa (mezcla de estilos y looks por escena); null = solo `style`. */
+    direction: DirectionSchema.nullable().default(null),
     /** Motivo persistente del concepto (opcional). */
     motif: MotifSchema.nullable().default(null),
-    scenes: z.array(SceneSchema).min(3).max(14),
+    scenes: z.array(SceneSchema).min(3).max(24),
   })
   .superRefine((sb, ctx) => {
     const ids = new Set<string>();
@@ -381,6 +466,11 @@ export interface DirectorTimeline {
   fps: number;
   durationInFrames: number;
   style: StyleId;
+  /**
+   * Sistemas de diseño ya resueltos (estilo principal, mezclas y looks por escena), para que la composición
+   * no dependa del registro de estilos (personalizados incluidos). Clave: `style` o el id del look.
+   */
+  styles?: Record<string, StyleSystem>;
   intensity: Intensity;
   language: 'es' | 'en';
   title: string;

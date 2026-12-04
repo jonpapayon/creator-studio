@@ -5,7 +5,7 @@ import type { StageContext } from '../../shared/events';
 import type { Logger } from '../../shared/logger';
 import type { Credit } from '../../shared/schemas';
 import type { DirectorTimeline, VideoRequest } from '../../shared/storyboard';
-import { STYLES } from '../../shared/director-styles';
+import { timelineStyle } from '../../shared/director-styles';
 import { chooseTrack, decodeTrack, loadMusicLibrary, trackCredit, type MusicTrack } from '../audio/music';
 import { synthMusic } from './music-synth';
 import { mixFinal, type MixStats } from '../audio/process';
@@ -53,12 +53,12 @@ export async function renderDirectorVideo(params: {
     music = synthMusic({
       durationSec,
       sampleRate: params.sampleRate,
-      sound: STYLES[timeline.style].sound,
+      sound: timelineStyle(timeline).sound,
       sceneStarts: timeline.scenes.map((ts) => ts.startFrame / fps),
       inverted: timeline.scenes.map((ts) => ts.scene.inverted),
       motifChanges: motifChangeTimes(timeline),
     });
-    log.info(`Música: banda sonora sintetizada del estilo ${STYLES[timeline.style].name}`);
+    log.info(`Música: banda sonora sintetizada del estilo ${timelineStyle(timeline).name}`);
   }
   if (pick.warning) ctx.warn(pick.warning);
   const mix = mixFinal(params.voice, params.sampleRate, music, { settings, endFade: 0.6 });
@@ -153,7 +153,7 @@ export interface MusicInfo {
  * (o cualquiera si ninguna lo indica) y, si no hay pistas, la banda sonora sintetizada del estilo.
  */
 export function pickMusic(o: { request: VideoRequest; timeline: DirectorTimeline; projectId: string; tracks: MusicTrack[] }): { source: 'library'; track: MusicTrack; info: MusicInfo; warning?: string } | { source: 'synth' | 'none'; info: MusicInfo; warning?: string } {
-  const style = STYLES[o.timeline.style];
+  const style = timelineStyle(o.timeline);
   if (!o.request.music) return { source: 'none', info: { source: 'none', title: null } };
   const synth = { source: 'synth' as const, info: { source: 'synth' as const, title: `Sintetizada · ${style.name} (${style.sound.bpm} BPM)` } };
   if (o.request.musicMode === 'synth') return synth;

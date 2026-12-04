@@ -9,9 +9,11 @@ import { displayType, emphasisStyle, headlineSize, lerp, progress, useAmp, useEn
  * - glow (Digital): decodificación carácter a carácter con cursor
  * - italic (Documentary): fundido pausado y filete fino al asentarse
  */
-export const KineticTitle: React.FC<{ text: string; emphasis: string | null; align?: 'left' | 'center' }> = ({ text, emphasis, align = 'left' }) => {
+export const KineticTitle: React.FC<{ text: string; emphasis: string | null; align?: 'left' | 'center' }> = ({ text, emphasis, align: alignProp }) => {
   const frame = useCurrentFrame();
   const { style, layout } = useScene();
+  // La composición del estilo decide la alineación (centrada en cinético, creador, premium…)
+  const align = alignProp ?? layout.align;
   const { u, content } = layout;
   const p = style.palette;
   const mode = style.type.emphasis;
@@ -19,7 +21,7 @@ export const KineticTitle: React.FC<{ text: string; emphasis: string | null; ali
   const emph = (emphasis ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   // Mayúsculas y grotesca ocupan más ancho: el titular baja un poco de cuerpo
   const max = (layout.vertical ? 138 : 120) * (style.type.transform === 'uppercase' ? 0.94 : mode === 'italic' ? 1.02 : 1);
-  const size = headlineSize(text, u, max);
+  const size = headlineSize(text, u, max, undefined, layout.hs);
   const rise = useAmp(mode === 'italic' ? 26 : 70);
   const stagger = style.motion.staggerFrames;
   const settle = words.length * stagger + 10;
@@ -80,6 +82,12 @@ const Word: React.FC<{ delay: number; rise: number; highlight: boolean; underlin
         {highlight && <span style={{ position: 'absolute', left: 0, right: 0, top: '0.16em', bottom: '0.02em', backgroundColor: p.primary, transform: `scaleX(${underline})`, transformOrigin: 'left center' }} />}
         <span style={{ position: 'relative', display: 'inline-block', padding: highlight ? '0 0.06em' : undefined, transform: `translateY(${(1 - e) * 105}%)`, color: highlight && underline > 0.5 ? p.onPrimary : undefined }}>{children}</span>
       </span>
+    );
+  }
+  if (mode === 'outline' || mode === 'swap' || mode === 'underline' || mode === 'highlight') {
+    // Énfasis tipográfico del estilo (contorno hueco, cambio de familia, subrayado, marcador): la palabra lo lleva puesto
+    return (
+      <span style={{ display: 'inline-block', marginRight: '0.24em', opacity: e, transform: `translateY(${lerp(e, rise, 0)}px) scale(${style.motion.kind === 'elastic' ? lerp(e, 0.8, 1) : 1})`, ...(highlight ? emphasisStyle(style, u) : {}) }}>{children}</span>
     );
   }
   if (mode === 'italic') {

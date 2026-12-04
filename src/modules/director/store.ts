@@ -24,6 +24,7 @@ export function directorPaths(id: string) {
     state: path.join(dir, 'state.json'),
     request: path.join(dir, 'request.json'),
     concept: path.join(dir, 'concept.json'),
+    direction: path.join(dir, 'direction.json'),
     brief: path.join(dir, 'brief.json'),
     script: path.join(dir, 'script.json'),
     storyboard: path.join(dir, 'storyboard.json'),

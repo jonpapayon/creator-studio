@@ -17,7 +17,7 @@ export const Chat: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene, lan
   const p = style.palette;
   const v = scene.visual;
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const wait = plan.extra.find((x) => x.key === 'wait');
   const end = plan.extra.find((x) => x.key === 'end');
   const areaTop = content.y + band.height + 24 * u;

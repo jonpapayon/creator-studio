@@ -18,7 +18,7 @@ export const SplitScreen: React.FC<{ scene: Scene }> = ({ scene }) => {
   const v = scene.visual;
   const outline = style.surface.kind === 'outline';
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const [ha, hb] = (v.label ?? 'A|B').split('|').map((x) => x.trim());
   const top = content.y + band.height + 30 * u;
   const gutter = 34 * u;

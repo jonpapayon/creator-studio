@@ -78,10 +78,12 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
 
   // Envolvente de bombeo (sidechain) para pads y bajo en los kits con bombo
   const pump = new Float32Array(n).fill(1);
-  const drums = kit === 'pulse' || kit === 'grid';
+  const groove = kit === 'tape' || kit === 'bounce' || kit === 'glitch';
+  const drums = kit === 'pulse' || kit === 'grid' || groove;
+  const soft = kit === 'ambient' || kit === 'piano' || kit === 'cinematic';
 
   /* ------------------------------- batería ------------------------------- */
-  if (drums) {
+  if (kit === 'pulse' || kit === 'grid') {
     for (let t = 0, k = 0; t < o.durationSec; t += beat / 2, k++) {
       const onBeat = k % 2 === 0;
       const e = energy(t);
@@ -121,8 +123,79 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
     }
   }
 
+  /* ------------- batería con swing: cinta lo-fi, bounce (hip hop) y glitch, en rejilla de semicorcheas ------------- */
+  if (groove) {
+    const six = beat / 4;
+    const P = {
+      tape: { kick: [0, 7, 10], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14] },
+      bounce: { kick: [0, 6, 10], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 13, 14, 15] },
+      glitch: { kick: [0, 3, 8, 11], snare: [4, 12], hat: [] as number[] },
+    }[kit as 'tape' | 'bounce' | 'glitch'];
+    const swing = kit === 'glitch' ? 0 : six * 0.33;
+    for (let t0 = 0, k = 0; t0 < o.durationSec; t0 += six, k++) {
+      const pos = k % 16;
+      const t = t0 + (pos % 2 === 1 ? swing : 0);
+      const e = energy(t0);
+      const inOutro = t0 >= outroAt;
+      if (t0 < introEnd || (inOutro && t0 > outroAt + bar)) continue;
+      if (P.kick.includes(pos) && !inOutro) {
+        let ph = 0;
+        const deep = kit === 'bounce';
+        drum(t, Math.round((deep ? 0.5 : 0.3) * fs), (i) => {
+          const x = i / fs;
+          ph += (2 * Math.PI * ((deep ? 42 : 52) + 95 * Math.exp(-x * 30))) / fs;
+          return Math.sin(ph) * Math.exp(-x * (deep ? 5 : 10));
+        }, 0.85 * e);
+        const s0 = Math.round(t * fs);
+        for (let i = 0; i < Math.round(0.24 * fs) && s0 + i < n; i++) pump[s0 + i] = Math.min(pump[s0 + i]!, 0.55 + 0.45 * Math.min(1, i / (0.2 * fs)));
+      }
+      if (P.snare.includes(pos)) {
+        let lp = 0;
+        let ph = 0;
+        drum(t, Math.round(0.2 * fs), (i) => {
+          const x = i / fs;
+          lp += (kit === 'tape' ? 0.25 : 0.5) * (rnd() - lp);
+          ph += (2 * Math.PI * 185) / fs;
+          return (lp * 0.9 + Math.sin(ph) * 0.4 * Math.exp(-x * 25)) * Math.exp(-x * (kit === 'tape' ? 16 : 22));
+        }, 0.42 * e, -0.1);
+      }
+      const hatHit = kit === 'glitch' ? rnd() > 0.35 : P.hat.includes(pos);
+      if (hatHit) {
+        let hp = 0;
+        let prev = 0;
+        let hold = 0;
+        drum(t, Math.round(0.04 * fs), (i) => {
+          const w = rnd();
+          hp = 0.6 * (hp + w - prev);
+          prev = w;
+          // Glitch: muestreo reducido (bitcrush) en los platillos
+          if (kit === 'glitch') hold = i % 6 === 0 ? hp : hold;
+          return (kit === 'glitch' ? hold : hp) * Math.exp(-(i / fs) * 80);
+        }, (kit === 'tape' ? 0.1 : 0.14) * e * (pos % 4 === 2 ? 1 : 0.7), 0.3);
+      }
+    }
+  }
+
   /* --------------------------------- bajo --------------------------------- */
-  if (kit !== 'ambient') {
+  if (groove) {
+    // Bajo: senoidal cálida (cinta), 808 largo con caída de tono (bounce) o sierra cortada (glitch)
+    const step = kit === 'glitch' ? beat / 4 : kit === 'bounce' ? beat * 1.5 : beat * 2;
+    for (let t = introEnd, k = 0; t < Math.min(o.durationSec, outroAt + bar); t += step, k++) {
+      if (kit === 'glitch' && rnd() < -0.2) continue;
+      const f = midiHz(chordAt(t)[0]! - 24);
+      const len = Math.round(Math.min(step, kit === 'bounce' ? 0.9 : step) * 0.95 * fs);
+      let ph = 0;
+      let lp = 0;
+      stereo(t, len, (i) => {
+        const x = i / fs;
+        const glide = kit === 'bounce' ? 1 + 0.5 * Math.exp(-x * 30) : 1;
+        ph = (ph + (f * glide) / fs) % 1;
+        const tone = kit === 'glitch' ? 2 * ph - 1 : Math.sin(2 * Math.PI * ph) + 0.15 * Math.sin(4 * Math.PI * ph);
+        lp += (kit === 'glitch' ? 0.18 : 0.3) * (tone - lp);
+        return lp * Math.min(1, i / 80) * Math.exp(-x * (kit === 'bounce' ? 1.8 : kit === 'glitch' ? 18 : 2.5));
+      }, (kit === 'bounce' ? 0.75 : 0.55) * energy(t));
+    }
+  } else if (kit !== 'ambient' && !soft) {
     const step = kit === 'pluck' ? beat : beat / 2;
     for (let t = introEnd; t < Math.min(o.durationSec, outroAt + bar); t += step) {
       const k = Math.round((t - introEnd) / step);
@@ -145,7 +218,7 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
   {
     const chordLen = bar * 2;
     for (let t = 0; t < o.durationSec; t += chordLen) {
-      const notes = chordAt(t + 0.01).map((m) => m - (kit === 'ambient' ? 12 : 0));
+      const notes = chordAt(t + 0.01).map((m) => m - (soft ? 12 : 0));
       const len = Math.round(Math.min(chordLen + 0.6, o.durationSec - t + 0.6) * fs);
       notes.forEach((m, v) => {
         const f = midiHz(m);
@@ -153,15 +226,17 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
         let p1 = 0;
         let p2 = 0;
         let lp = 0;
-        const att = (kit === 'ambient' ? 1.2 : 0.4) * fs;
+        const att = (soft ? (kit === 'cinematic' ? 2.2 : 1.2) : 0.4) * fs;
         stereo(t, len, (i) => {
-          p1 = (p1 + (f * 1.003) / fs) % 1;
-          p2 = (p2 + (f * 0.997) / fs) % 1;
+          // Cinta: «wow» lento de la mecánica (afinación que ondula)
+          const wow = kit === 'tape' ? 1 + 0.003 * Math.sin((2 * Math.PI * 0.55 * (t * fs + i)) / fs) : 1;
+          p1 = (p1 + (f * 1.003 * wow) / fs) % 1;
+          p2 = (p2 + (f * 0.997 * wow) / fs) % 1;
           const raw = (2 * p1 - 1 + (2 * p2 - 1)) * 0.5;
           lp += (kit === 'ambient' ? 0.02 : 0.035) * (raw - lp);
           const env = Math.min(1, i / att) * Math.min(1, (len - i) / (0.6 * fs));
           return lp * env;
-        }, (kit === 'ambient' ? 0.34 : 0.2) * (t < introEnd ? 1 : 0.85), pan);
+        }, (kit === 'cinematic' ? 0.42 : kit === 'piano' ? 0.16 : kit === 'ambient' ? 0.34 : 0.2) * (t < introEnd ? 1 : 0.85), pan);
       });
     }
   }
@@ -184,6 +259,67 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
         const tone = kit === 'grid' ? (ph < 0.5 ? 1 : -1) * 0.5 : Math.sin(2 * Math.PI * ph) + 0.3 * Math.sin(4 * Math.PI * ph);
         return tone * Math.exp(-x * (kit === 'grid' ? 30 : 14));
       }, (kit === 'grid' ? 0.07 : 0.11) * energy(t), pan);
+    }
+  }
+
+  /* ------------------------- piano (minimal) y piano eléctrico (cinta) ------------------------- */
+  if (kit === 'piano' || kit === 'tape') {
+    const step = kit === 'piano' ? beat * 2 : bar;
+    for (let t = kit === 'piano' ? beat : introEnd, k = 0; t < o.durationSec - 0.8; t += step, k++) {
+      const chord = chordAt(t);
+      const voicing = kit === 'piano' ? [chord[[0, 2, 1, 2][k % 4]!]! + 12] : chord.map((m) => m + 12);
+      voicing.forEach((m, v) => {
+        const f = midiHz(m);
+        stereo(t + v * 0.012, Math.round((kit === 'piano' ? 3 : 2.2) * fs), (i) => {
+          const x = i / fs;
+          const trem = kit === 'tape' ? 1 + 0.25 * Math.sin(2 * Math.PI * 4.5 * x) : 1;
+          const tone = Math.sin(2 * Math.PI * f * x) + 0.35 * Math.sin(4 * Math.PI * f * x) * Math.exp(-x * 4) + 0.12 * Math.sin(6 * Math.PI * f * x) * Math.exp(-x * 7);
+          return tone * Math.exp(-x * (kit === 'piano' ? 1.1 : 1.6)) * Math.min(1, i / 40) * trem;
+        }, (kit === 'piano' ? 0.2 : 0.09) * (t >= outroAt ? 0.8 : 1), kit === 'piano' ? (k % 2 ? 0.2 : -0.2) : (v - 1) * 0.4);
+      });
+    }
+  }
+
+  /* ------------------------- melodía de campana (bounce) y arpegio cuadrado (glitch) ------------------------- */
+  if (kit === 'bounce' || kit === 'glitch') {
+    const step = kit === 'bounce' ? beat / 2 : beat / 4;
+    const pattern = [0, 2, 1, 2, 0, 1, 2, 1];
+    for (let t = introEnd, k = 0; t < outroAt; t += step, k++) {
+      if (kit === 'bounce' ? k % 8 === 3 || k % 8 === 7 : rnd() < -0.3) continue;
+      const chord = chordAt(t);
+      const m = chord[pattern[k % pattern.length]!]! + (kit === 'glitch' && rnd() > 0.6 ? 24 : 12);
+      const f = midiHz(m);
+      let ph = 0;
+      stereo(t, Math.round((kit === 'bounce' ? 0.35 : 0.09) * fs), (i) => {
+        const x = i / fs;
+        ph = (ph + f / fs) % 1;
+        const tone = kit === 'bounce' ? Math.sin(2 * Math.PI * ph) + 0.3 * Math.sin(2 * Math.PI * ph * 3.5) * Math.exp(-x * 20) : ph < 0.5 ? 0.5 : -0.5;
+        return tone * Math.exp(-x * (kit === 'bounce' ? 9 : 40));
+      }, (kit === 'bounce' ? 0.1 : 0.06) * energy(t), k % 2 ? 0.4 : -0.4);
+    }
+  }
+
+  /* ------------------------- cinematográfico: golpes graves en las escenas y ostinato en las de más tensión ------------------------- */
+  if (kit === 'cinematic') {
+    o.sceneStarts.forEach((t, i) => {
+      if (i === 0 || i % 2 === 1 || t >= o.durationSec - 0.5) return;
+      let lp = 0;
+      drum(t, Math.round(1.4 * fs), (j) => {
+        const x = j / fs;
+        lp += 0.05 * (rnd() - lp);
+        return (Math.sin(2 * Math.PI * (52 + 30 * Math.exp(-x * 12)) * x) * Math.exp(-x * 3.5) + lp * 2 * Math.exp(-x * 6)) * Math.min(1, j / 40);
+      }, 0.55);
+    });
+    for (let t = introEnd, k = 0; t < outroAt; t += beat / 2, k++) {
+      if (energy(t) < 1) continue;
+      const f = midiHz(chordAt(t)[k % 2 ? 0 : 2]! - 12);
+      let ph = 0;
+      let lp = 0;
+      stereo(t, Math.round(beat * 0.45 * fs), (i) => {
+        ph = (ph + f / fs) % 1;
+        lp += 0.08 * (2 * ph - 1 - lp);
+        return lp * Math.exp(-(i / fs) * 6) * Math.min(1, i / 100);
+      }, 0.22, k % 2 ? 0.25 : -0.25);
     }
   }
 
@@ -250,6 +386,34 @@ export function synthMusic(o: SynthOptions): Float32Array[] {
     const g = drums ? 0.35 + 0.65 * pump[i]! : 1;
     L[i] = L[i]! * g + DL[i]!;
     R[i] = R[i]! * g + DR[i]!;
+  }
+  // Cinta: filtro paso bajo (cinta gastada) y siseo; glitch: tramos con muestreo reducido
+  if (kit === 'tape') {
+    let l = 0;
+    let r = 0;
+    for (let i = 0; i < n; i++) {
+      l += 0.22 * (L[i]! - l);
+      r += 0.22 * (R[i]! - r);
+      const hiss = rnd() * 0.004;
+      L[i] = l + hiss;
+      R[i] = r + hiss;
+    }
+  }
+  if (kit === 'glitch') {
+    const crushLen = Math.round(beat * fs);
+    for (let s0 = 0; s0 < n; s0 += crushLen) {
+      if (rnd() < 0.45) continue;
+      let hl = 0;
+      let hr = 0;
+      for (let i = s0; i < Math.min(n, s0 + crushLen); i++) {
+        if ((i - s0) % 8 === 0) {
+          hl = Math.round(L[i]! * 24) / 24;
+          hr = Math.round(R[i]! * 24) / 24;
+        }
+        L[i] = hl;
+        R[i] = hr;
+      }
+    }
   }
   // Retardo ping-pong ligero para dar espacio
   const d = Math.round(beat * 0.75 * fs);

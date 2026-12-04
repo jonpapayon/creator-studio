@@ -17,7 +17,7 @@ export const Funnel: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene, l
   const v = scene.visual;
   const outline = style.surface.kind === 'outline';
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const n = v.items.length;
   const top = content.y + band.height + 40 * u;
   const bottom = content.y + content.h - (v.source ? 60 * u : 10 * u);

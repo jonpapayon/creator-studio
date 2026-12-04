@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STYLES } from '../../../shared/director-styles';
+import { resolveMainStyle } from '../style-registry';
 import { ConceptSchema, type Concept, type VideoRequest } from '../../../shared/storyboard';
 import type { CreativeLLM } from '../llm';
 import { LANGUAGE_NAME } from './budget';
@@ -25,12 +25,12 @@ export class LLMConceptDirector implements ConceptDirector {
   constructor(private llm: CreativeLLM) {}
 
   async propose(req: VideoRequest): Promise<ConceptProposal> {
-    const style = STYLES[req.style];
+    const style = resolveMainStyle(req);
     const user = `Video request:
 """
 ${req.prompt.slice(0, 6000)}
 """
-Length ${req.durationSec} s · format ${req.format} · visual style: ${style.name}.
+Length ${req.durationSec} s · format ${req.format} · visual style: ${req.style === 'auto' && !req.direction ? 'not decided yet (the art director will choose it after the concept)' : style.name}.
 
 ${CATALOG}
 

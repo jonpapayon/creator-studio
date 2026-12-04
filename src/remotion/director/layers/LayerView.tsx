@@ -1,5 +1,6 @@
 import React from 'react';
-import { Img, useCurrentFrame, useVideoConfig } from 'remotion';
+import { useCurrentFrame, useVideoConfig } from 'remotion';
+import { StyledImage } from '../treatment';
 import { layerEnterFrame } from '../../../shared/cues';
 import type { Layer, Scene, TimedScene } from '../../../shared/storyboard';
 import { Icon, iconFor, type IconName } from '../icons';
@@ -77,7 +78,13 @@ const LayerItem: React.FC<{ layer: Layer; index: number; at: number; box: Box; i
 
   switch (l.type) {
     case 'text': {
-      const size = SIZE[l.size] * u;
+      // Corrección por anchura de la fuente del estilo; la palabra más larga siempre cabe en la caja
+      const em = 0.66 / layout.fw;
+      const longest = Math.max(1, ...l.text.split(/\s+/).map((w) => w.length));
+      let size = Math.min(SIZE[l.size] * u * layout.fw, (box.w * 0.98) / (longest * em));
+      // Y que todas las líneas quepan en la altura de la caja (reduce el cuerpo si hace falta)
+      const linesAt = (px: number) => Math.ceil((l.text.length * em * px) / (box.w * 0.98));
+      while (size > 14 * u && linesAt(size) * size * Math.max(1, style.type.lineHeight) > box.h * 1.02) size *= 0.92;
       const shown = l.enter.anim === 'type' ? l.text.slice(0, Math.ceil(l.text.length * progress(frame, at, at + Math.max(6, l.text.length * 1.2), (x) => x))) : l.text;
       return (
         <div style={{ ...wrap, ...displayType(style, size), color: c, lineHeight: Math.max(1, style.type.lineHeight), display: 'flex', alignItems: 'center' }}>
@@ -174,7 +181,7 @@ const LayerItem: React.FC<{ layer: Layer; index: number; at: number; box: Box; i
       // La foto de la escena (assetQuery, resuelta por el Asset Manager); sin foto pertinente, bloque rayado
       return (
         <div style={{ ...wrap, overflow: 'hidden', border: outline ? `${5 * u}px solid ${p.ink}` : 'none', background: `repeating-linear-gradient(45deg, ${p.ink} 0 ${14 * u}px, ${p.primary} ${14 * u}px ${28 * u}px)` }}>
-          {image && <Img src={`${baseUrl}/${image.file}`} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter }} />}
+          {image && <StyledImage src={`${baseUrl}${image.file}`} />}
         </div>
       );
     default:
@@ -190,10 +197,9 @@ const Connector: React.FC<{ layer: Layer; at: number; a: Box | null; b: Box | nu
   const u = layout.u;
   const p = style.palette;
   const d = progress(frame, at, at + Math.round(fps * 0.4));
-  const ax = a.x + a.w / 2;
-  const ay = a.y + a.h / 2;
-  const bx = b.x + b.w / 2;
-  const by = b.y + b.h / 2;
+  // Los conectores salen del borde de cada caja (no del centro), para no cruzar el contenido
+  const [ax, ay] = edgePoint(a, b.x + b.w / 2, b.y + b.h / 2, 10 * u);
+  const [bx, by] = edgePoint(b, a.x + a.w / 2, a.y + a.h / 2, 10 * u);
   const k = ((frame - at) / (fps * 0.9)) % 1;
   const outline = style.surface.kind === 'outline';
   return (
@@ -203,3 +209,14 @@ const Connector: React.FC<{ layer: Layer; at: number; a: Box | null; b: Box | nu
     </svg>
   );
 };
+
+/** Punto del borde de la caja (con margen) en la dirección hacia (tx, ty). */
+export function edgePoint(box: Box, tx: number, ty: number, pad = 0): [number, number] {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (!dx && !dy) return [cx, cy];
+  const t = Math.min(dx ? (box.w / 2 + pad) / Math.abs(dx) : Infinity, dy ? (box.h / 2 + pad) / Math.abs(dy) : Infinity);
+  return [cx + dx * Math.min(1, t), cy + dy * Math.min(1, t)];
+}

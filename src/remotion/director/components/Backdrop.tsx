@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { labelType, progress, useAmp, useScene } from '../kit';
+import { CreatorBackdrop, ExperimentalBackdrop, PaperBackdrop, PremiumBackdrop, RetroBackdrop, StageBackdrop, SwissBackdrop, VoidBackdrop } from './BackdropsExtended';
 
 /**
  * Fondo vivo de cada escena según el estilo:
@@ -19,6 +20,22 @@ export const Backdrop: React.FC<{ tone?: 'light' | 'primary' }> = ({ tone = 'lig
       return <TechBackdrop />;
     case 'film':
       return <FilmBackdrop />;
+    case 'swiss':
+      return <SwissBackdrop />;
+    case 'void':
+      return <VoidBackdrop />;
+    case 'premium':
+      return <PremiumBackdrop />;
+    case 'retro':
+      return <RetroBackdrop />;
+    case 'stage':
+      return <StageBackdrop />;
+    case 'paper':
+      return <PaperBackdrop />;
+    case 'creator':
+      return <CreatorBackdrop />;
+    case 'experimental':
+      return <ExperimentalBackdrop />;
     default:
       return <ShapesBackdrop tone={tone} />;
   }
@@ -85,28 +102,9 @@ const GridBackdrop: React.FC = () => {
       {Array.from({ length: cols + 1 }, (_, i) => (
         <div key={i} style={{ position: 'absolute', top: 0, bottom: 0, left: content.x + (content.w * i) / cols, width: 2 * u, backgroundColor: p.ink, opacity: 0.07 }} />
       ))}
-      <div
-        style={{
-          position: 'absolute',
-          ...numPos,
-          fontFamily: style.fonts.display,
-          fontWeight: 700,
-          fontSize: numSize,
-          lineHeight: 0.8,
-          letterSpacing: -0.06 * numSize,
-          color: 'transparent',
-          WebkitTextStroke: `${3 * u}px ${p.ink}`,
-          opacity: 0.13,
-          transform: `translateY(${Math.sin((frame / fps) * 0.4) * drift}px)`,
-        }}
-      >
-        {pad2(index + 1)}
-      </div>
       <div style={{ position: 'absolute', left: 0, top: ruleY, width: width * rule, height: 6 * u, backgroundColor: p.ink }} />
-      <div style={{ position: 'absolute', left: content.x, top: ruleY - 44 * u, ...labelType(style, 26 * u), color: p.ink, display: 'flex', gap: 24 * u }}>
-        <span style={{ backgroundColor: p.primary, color: p.onPrimary, padding: `0 ${8 * u}px` }}>{pad2(index + 1)}</span>
-        <span>/ {pad2(total)}</span>
-      </div>
+      {/* Sin numeración de escenas: solo el filete superior y la rejilla */}
+      <div style={{ position: 'absolute', left: content.x, top: ruleY - 26 * u, width: 60 * u * rule, height: 12 * u, backgroundColor: p.primary }} />
     </AbsoluteFill>
   );
 };
@@ -171,7 +169,7 @@ const TechBackdrop: React.FC = () => {
       </div>
       <div style={{ position: 'absolute', left: content.x - 30 * u, right: width - content.x - content.w - 30 * u, top: content.y - 30 * u - 56 * u, display: 'flex', justifyContent: 'space-between', ...labelType(style, 24 * u), opacity: br }}>
         <span>
-          <span style={{ color: p.primary }}>●</span> SCN_{pad2(index + 1)}/{pad2(total)}
+          <span style={{ color: p.primary }}>●</span> LIVE
         </span>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>T+{t.toFixed(1).padStart(4, '0')}s</span>
       </div>
@@ -193,7 +191,6 @@ const FilmBackdrop: React.FC = () => {
       <AbsoluteFill style={{ background: `radial-gradient(ellipse at ${lx}% 20%, ${p.primary}1A 0%, transparent 55%)` }} />
       <AbsoluteFill style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(0,0,0,0.55) 100%)' }} />
       <div style={{ position: 'absolute', left: content.x, top: content.y - 70 * u, display: 'flex', alignItems: 'center', gap: 20 * u, opacity: rule }}>
-        <span style={{ fontFamily: style.fonts.display, fontStyle: 'italic', fontSize: 34 * u, color: p.primary }}>{pad2(index + 1)}</span>
         <span style={{ width: 140 * u * rule, height: 2 * u, backgroundColor: p.ink, opacity: 0.35 }} />
       </div>
     </AbsoluteFill>

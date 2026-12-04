@@ -17,7 +17,7 @@ export const BarChart: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene,
   const v = scene.visual;
   const outline = style.surface.kind === 'outline';
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const max = Math.max(...v.series, 1e-9);
   const top = content.y + band.height + 50 * u;
   const bottom = content.y + content.h - 70 * u;

@@ -3,7 +3,8 @@
  *
  *   npm run director -- "Explica cómo funciona la fotosíntesis" [--format 9:16] [--duration 30]
  *        [--lang es] [--voice Paulina] [--speed 1] [--intensity medium] [--no-music] [--no-sfx]
- *        [--no-subtitles] [--offline] [--style brutalist-signal] [--music-mode auto|library|synth]
+ *        [--no-subtitles] [--offline] [--style auto|<estilo>|custom-…] [--music-mode auto|library|synth]
+ *        [--blend creator:typography+motion,retro-analog:texture] [--looks explainer-motion]   (mezcla de estilos)
  *        [--sfx-volume -18] [--no-sfx-cues] [--verbatim] [--prompt-file guion.md]
  *        [--expressiveness 0.6] [--voice-intensity 0.5] [--pauses tight|natural|relaxed] [--allow-paid]
  *        [--draft]   (borrador con voz rápida; el render final usa la voz elegida)
@@ -13,6 +14,7 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { runDirectorJob } from '../modules/director/job';
 import { createCreativeStack } from '../modules/director/pipeline';
+import { DirectionSchema } from '../shared/storyboard';
 import { createDirectorProject, DIRECTOR_DRAFT_PREFIX, DIRECTOR_JOB_PREFIX } from '../modules/director/store';
 import { acquireWorkerLock, enqueue, releaseWorkerLock } from '../modules/pipeline/queue';
 
@@ -25,7 +27,9 @@ const { values, positionals } = parseArgs({
     voice: { type: 'string' },
     speed: { type: 'string', default: '1' },
     intensity: { type: 'string', default: 'medium' },
-    style: { type: 'string', default: 'explainer-motion' },
+    style: { type: 'string', default: 'auto' },
+    blend: { type: 'string' },
+    looks: { type: 'string' },
     'no-music': { type: 'boolean', default: false },
     'no-sfx': { type: 'boolean', default: false },
     'no-subtitles': { type: 'boolean', default: false },
@@ -44,6 +48,21 @@ const { values, positionals } = parseArgs({
   },
 });
 
+// --blend estilo:dim+dim,estilo:dim · --looks a,b → dirección combinada sobre el estilo base
+const direction =
+  values.blend || values.looks
+    ? DirectionSchema.parse({
+        base: values.style === 'auto' ? 'explainer-motion' : values.style,
+        blend: (values.blend ?? '')
+          .split(',')
+          .filter(Boolean)
+          .map((x) => {
+            const [style, dims] = x.split(':');
+            return { style: style!.trim(), dims: (dims ?? '').split('+').map((d) => d.trim()).filter(Boolean) };
+          }),
+        looks: (values.looks ?? '').split(',').map((x) => x.trim()).filter(Boolean),
+      })
+    : null;
 const prompt = (values['prompt-file'] ? fs.readFileSync(values['prompt-file'], 'utf8') : positionals.join(' ')).trim();
 if (!prompt && !values.resume) {
   console.error('Uso: npm run director -- "tu idea de video" [opciones]   |   --resume <id>');
@@ -60,7 +79,8 @@ const id = values.resume
       voice: values.voice ?? null,
       voiceSpeed: Number(values.speed),
       intensity: values.intensity as 'medium',
-      style: values.style as 'explainer-motion',
+      style: values.style,
+      direction,
       music: !values['no-music'],
       musicMode: values['music-mode'] as 'auto',
       sfx: !values['no-sfx'],

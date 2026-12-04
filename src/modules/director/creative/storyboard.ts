@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { STYLES } from '../../../shared/director-styles';
+import { STYLES, type StyleSystem } from '../../../shared/director-styles';
+import { directionOf, lookupStyle, resolveMainStyle } from '../style-registry';
 import {
   LayerSchema,
   MotifSchema,
@@ -45,6 +46,7 @@ const LlmSceneSchema = z.object({
   camera: CameraSchema,
   transition: TransitionSchema.describe('Transition INTO this scene'),
   sfx: SfxSchema,
+  look: z.string().nullable().optional().describe('Secondary style id for THIS scene (only one of the direction\'s looks, when listed), else null'),
   layers: z.array(LayerSchema).describe('Free-composition layers: the whole scene for "canvas"; for other components only small decorative layers (badge, icon, shape, particles) in empty margins. Empty array if not needed'),
 });
 const LlmStoryboardSchema = z.object({
@@ -130,7 +132,7 @@ export class LLMStoryboardGenerator implements StoryboardGenerator, SceneRegener
   constructor(private llm: CreativeLLM) {}
 
   async storyboard(req: VideoRequest, brief: CreativeBrief, script: Script): Promise<Storyboard> {
-    const style = STYLES[req.style];
+    const style = resolveMainStyle(req);
     const base = `Creative brief:
 ${JSON.stringify(brief, null, 2)}
 
@@ -141,7 +143,7 @@ Narration script (one beat = one scene, ${req.verbatim ? 'the narration is the c
 ${script.beats.map((b, i) => `${i + 1}. [${b.purpose}] ${b.narration}`).join('\n')}
 
 Visual style:
-${style.guide}
+${styleGuide(req, style)}
 
 ${conceptBrief(req.concept)}
 
@@ -175,7 +177,7 @@ Rules:
     }
     let sb = result.data;
     // Control de calidad dentro del bucle: la IA recibe los avisos concretos (texto, ritmo, sincronía, variedad)
-    const before = checkQuality(sb, { format: req.format, language: req.language });
+    const before = checkQuality(sb, { format: req.format, language: req.language, style });
     const actionable = before.issues.filter((i) => i.level !== 'info' && ['legibility', 'pacing', 'sync', 'variety', 'spelling', 'data'].includes(i.check));
     this.lastQuality = { before: before.score, after: before.score, rounds: 0 };
     if (actionable.length) {
@@ -187,7 +189,7 @@ Rules:
       });
       const candidate = StoryboardSchema.safeParse(toStoryboard(req, brief, fix.scenes, toMotif(fix.motif)));
       if (candidate.success && candidate.data.scenes.length === sb.scenes.length) {
-        const after = checkQuality(candidate.data, { format: req.format, language: req.language });
+        const after = checkQuality(candidate.data, { format: req.format, language: req.language, style });
         this.lastQuality = { before: before.score, after: after.score, rounds: 1 };
         if (after.score >= before.score) sb = candidate.data;
       }
@@ -199,7 +201,7 @@ Rules:
     const index = sb.scenes.findIndex((s) => s.id === sceneId);
     if (index < 0) throw new Error(`Escena no encontrada: ${sceneId}`);
     const current = sb.scenes[index]!;
-    const style = STYLES[sb.style];
+    const style = resolveMainStyle(sb);
     const outline = sb.scenes.map((s, i) => `${i + 1}. [${s.composition}] "${s.onScreenText}" — ${s.narration}${i === index ? '   <== SCENE TO REWRITE' : ''}`).join('\n');
     const base = `Creative brief:
 ${JSON.stringify(brief, null, 2)}
@@ -208,7 +210,7 @@ Current storyboard (keep every other scene as is):
 ${outline}
 
 Visual style:
-${style.guide}
+${styleGuide({ ...req, style: sb.style, direction: sb.direction }, style)}
 
 ${CATALOG}
 
@@ -269,7 +271,8 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
     title: brief.title,
     brief: { objective: brief.objective, audience: brief.audience, keyMessage: brief.keyMessage, tone: brief.tone },
     hook: brief.hook,
-    style: req.style,
+    style: directionOf(req).base,
+    direction: req.direction ?? null,
     motif,
     scenes: scenes.map(
       (s, i): Scene => ({
@@ -280,6 +283,7 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
         onScreenText: s.onScreenText.trim(),
         composition: s.composition,
         inverted: s.inverted ?? false,
+        look: s.look && (req.direction?.looks ?? []).includes(s.look) ? s.look : null,
         visual: {
           emphasis: nullIfBlank(s.emphasis),
           items: s.items.map((x) => x.trim()).filter(Boolean),
@@ -297,7 +301,40 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
         layers: s.layers ?? [],
         cueShift: 0,
         voiceTake: 0,
+        voiceSegments: [],
       }),
     ),
   };
+}
+
+const PACE_TEXT: Record<StyleSystem['rhythm']['pace'], string> = {
+  slow: 'slow and contemplative: fewer, longer scenes; let images and words breathe',
+  measured: 'measured: one clear idea per scene, steady changes',
+  brisk: 'brisk: a new visual beat every few seconds',
+  rapid: 'rapid: many short scenes, cut on every new phrase, hook in the first second of each scene',
+};
+const DENSITY_TEXT: Record<StyleSystem['layout']['density'], string> = {
+  sparse: 'SPARSE — one element per scene; lists, diagrams and interfaces with at most 2–3 short items; prefer titles, single numbers and photos',
+  balanced: 'BALANCED — 2–4 items per component',
+  dense: 'DENSE — information-rich scenes are welcome (up to the component limits), as long as the narration names them',
+};
+
+/**
+ * Guía visual para el storyboard: la del estilo (o la de la dirección combinada) más el ritmo de edición,
+ * la densidad de información y los looks secundarios que pueden usarse en escenas concretas.
+ */
+export function styleGuide(o: Pick<VideoRequest, 'style' | 'direction'>, style: StyleSystem = resolveMainStyle(o)): string {
+  const looks = (o.direction?.looks ?? []).map((id) => lookupStyle(id)).filter((x): x is StyleSystem => !!x);
+  const lines = [
+    style.guide,
+    `Editing rhythm: ${PACE_TEXT[style.rhythm.pace]} (typical scene ${style.rhythm.shotSec[0]}–${style.rhythm.shotSec[1]} s).`,
+    `Information density: ${DENSITY_TEXT[style.layout.density]}.`,
+    `Preferred components, in order: ${style.preferred.slice(0, 8).join(', ')}. Transitions this style supports: ${style.transitions.join(', ')} (others are replaced).`,
+  ];
+  if (looks.length) {
+    lines.push(
+      `Secondary looks available for individual scenes (set "look" to the id only where that language explains the beat better, e.g. a data scene inside a documentary; keep most scenes in the main style, and use each look at least once):\n${looks.map((l) => `- "${l.id}" (${l.name}): ${l.description} Best for: ${l.bestFor}.`).join('\n')}`,
+    );
+  } else lines.push('Set "look" to null in every scene.');
+  return lines.join('\n');
 }

@@ -7,7 +7,9 @@ import { z } from 'zod';
 import { ENV } from '../../shared/env';
 import { PATHS } from '../../shared/paths';
 import { StoryboardSchema, VideoRequestSchema } from '../../shared/storyboard';
-import { STYLES } from '../../shared/director-styles';
+import { DIMENSION_LABELS, FONT_STACKS, STYLES, type StyleSystem } from '../../shared/director-styles';
+import { STYLE_DIMENSIONS } from '../../shared/storyboard';
+import { deleteCustomStyle, listCustomStyles, lookupStyle, saveCustomStyle } from '../../modules/director/style-registry';
 import { loadMusicLibrary } from '../../modules/audio/music';
 import { readWav, toMono, writeWav } from '../../modules/audio/wav';
 import { hasAnthropicCredentials } from '../../modules/director/llm';
@@ -19,6 +21,9 @@ import { enqueue } from '../../modules/pipeline/queue';
 import { readJson, writeJson } from '../../modules/projects/store';
 import { createCreativeStack, prepareProjectTimeline } from '../../modules/director/pipeline';
 import type { SceneRegenerator } from '../../modules/director/creative/storyboard';
+import { handleNarration } from './narration-routes';
+import { posterFor } from './poster';
+import { PronunciationSchema } from '../../shared/storyboard';
 
 /**
  * API del AI Video Director (/api/director/*). Los trabajos van a la cola común,
@@ -37,7 +42,7 @@ const VOICE_SAMPLE = {
   en: 'Did you know that many businesses lose customers every day without noticing? It is not a lack of interest. Nobody answers in time. And that is the opportunity.',
 } as const;
 
-const StyleSchema = z.object({ expressiveness: z.number().min(0).max(1), intensity: z.number().min(0).max(1), pauses: z.enum(['tight', 'natural', 'relaxed']) });
+const StyleSchema = VideoRequestSchema.shape.voiceStyle.unwrap();
 const SampleSchema = z.object({
   voice: z.string().min(1).max(80),
   speed: z.number().min(0.8).max(1.25).default(1),
@@ -72,10 +77,12 @@ function zodMessage(e: z.ZodError): string {
 
 export async function handleDirector(req: http.IncomingMessage, res: http.ServerResponse, parts: string[], h: Helpers): Promise<void> {
   const method = req.method ?? 'GET';
+  // Editor de narración por frases, proveedores y biblioteca de ElevenLabs
+  if (await handleNarration(req, res, parts, h)) return;
 
   if (parts[2] === 'options' && method === 'GET') {
     const catalog = await voiceCatalog();
-    const voices = catalog.filter((v) => /^(es|en)/.test(v.locale) || v.provider === 'openai');
+    const voices = catalog.filter((v) => /^(es|en)/.test(v.locale) || v.provider === 'openai' || v.provider === 'elevenlabs');
     const ttsError = voices.some((v) => v.available && !v.paid) ? null : 'No hay ninguna voz gratuita disponible (ejecuta npm run setup:voice).';
     return h.json(res, 200, {
       formats: [
@@ -84,16 +91,9 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
         { id: '16:9', name: 'Horizontal', detail: '1920 × 1080 · YouTube' },
       ],
       durations: [15, 30, 45, 60],
-      styles: [
-        ...Object.values(STYLES).map((s) => ({
-          id: s.id,
-          name: s.name,
-          description: s.description,
-          available: true,
-          palette: s.palette,
-          look: { display: s.fonts.display, displayWeight: s.fonts.displayWeight, transform: s.type.transform, tracking: s.type.tracking, emphasis: s.type.emphasis, captions: s.captions, label: s.fonts.label, radius: s.radius },
-        })),
-      ],
+      styles: styleOptions(),
+      dimensions: STYLE_DIMENSIONS.map((id) => ({ id, name: DIMENSION_LABELS[id] })),
+      fonts: Object.entries(FONT_STACKS).map(([id, stack]) => ({ id, name: stack.split(',')[0]!.replace(/['"]/g, '') })),
       intensities: [
         { id: 'low', name: 'Sutil', detail: 'Movimientos suaves y pausados' },
         { id: 'medium', name: 'Equilibrada', detail: 'Ritmo de explainer profesional' },
@@ -111,6 +111,34 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
       stock: Boolean(ENV.stockProvider === 'pexels' ? ENV.pexelsApiKey : ENV.pixabayApiKey),
       defaults: VideoRequestSchema.parse({ prompt: 'valores por defecto' }),
     });
+  }
+
+  // Dirección creativa: análisis + recomendación (estilo, mezcla, looks) y dos alternativas
+  if (parts[2] === 'direction' && method === 'POST') {
+    const body = VideoRequestSchema.safeParse(await h.readBody(req));
+    if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
+    return h.json(res, 200, await createCreativeStack().art.propose(body.data));
+  }
+
+  // Direcciones personalizadas (library/styles): listar, guardar y borrar
+  if (parts[2] === 'styles' && !parts[3] && method === 'GET') return h.json(res, 200, { styles: listCustomStyles() });
+  if (parts[2] === 'styles' && !parts[3] && method === 'POST') {
+    const body = z.object({ id: z.string().optional(), name: z.string().trim().min(2).max(60), description: z.string().max(300).optional(), direction: z.unknown() }).safeParse(await h.readBody(req));
+    if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
+    try {
+      const saved = saveCustomStyle(body.data as Parameters<typeof saveCustomStyle>[0]);
+      return h.json(res, 200, { style: saved, styles: styleOptions() });
+    } catch (e) {
+      return h.json(res, 400, { error: (e as Error).message });
+    }
+  }
+  if (parts[2] === 'styles' && parts[3] && method === 'DELETE') {
+    try {
+      deleteCustomStyle(parts[3]);
+      return h.json(res, 200, { styles: styleOptions() });
+    } catch (e) {
+      return h.json(res, 400, { error: (e as Error).message });
+    }
   }
 
   // Etapa de concepto: 2–3 propuestas para que el usuario elija antes de crear el proyecto
@@ -136,7 +164,7 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     if (!entry) return h.json(res, 400, { error: 'Voz desconocida' });
     if (!entry.available) return h.json(res, 400, { error: `${entry.name}: ${entry.reason}` });
     const text = (b.text?.trim() || (b.projectId && projectSampleText(b.projectId)) || VOICE_SAMPLE[b.language]).slice(0, 600);
-    const cost = entry.paid ? estimateCost(b.voice, text) : null;
+    const cost = entry.paid ? estimateCost(b.voice, text, undefined, b.style) : null;
     if (entry.paid && !b.allowPaid) return h.json(res, 402, { error: `${entry.name} es de pago: esta muestra cuesta ≈US$${(cost ?? 0).toFixed(4)}. Confirma el coste para generarla.`, cost });
     const t0 = Date.now();
     const scenes = [{ id: 's1', narration: text }];
@@ -161,6 +189,8 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     if (method === 'POST') {
       const body = VideoRequestSchema.safeParse(await h.readBody(req));
       if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
+      const unknown = styleProblem(body.data);
+      if (unknown) return h.json(res, 400, { error: unknown });
       const { id } = createDirectorProject(body.data);
       enqueue(`${DIRECTOR_JOB_PREFIX}${id}`);
       return h.json(res, 201, { id });
@@ -190,6 +220,13 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
       if (!state.result || !fs.existsSync(state.result.file)) return h.json(res, 404, { error: 'Sin video' });
       return h.streamFile(req, res, state.result.file, 'video/mp4');
     }
+    if (parts[4] === 'poster' && method === 'GET') {
+      const src = state.result?.file ?? state.draft?.file;
+      const poster = src ? await posterFor(src) : null;
+      if (!poster) return h.json(res, 404, { error: 'Sin miniatura' });
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return h.streamFile(req, res, poster, 'image/jpeg');
+    }
     if (parts[4] === 'draft-video' && method === 'GET') {
       if (!state.draft || !fs.existsSync(state.draft.file)) return h.json(res, 404, { error: 'Sin borrador' });
       return h.streamFile(req, res, state.draft.file, 'video/mp4');
@@ -217,12 +254,13 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     // ---------- Regenerar solo la narración (storyboard intacto) ----------
     if (parts[4] === 'narration' && method === 'POST') {
       if (busy) return h.json(res, 409, { error: 'Espera a que termine el render' });
-      const body = z.object({ voice: z.string().min(1).max(80), voiceSpeed: z.number().min(0.8).max(1.25), voiceStyle: StyleSchema, allowPaid: z.boolean().default(false), render: z.boolean().default(true) }).safeParse(await h.readBody(req));
+      const body = z.object({ voice: z.string().min(1).max(80), voiceSpeed: z.number().min(0.8).max(1.25), voiceStyle: StyleSchema, allowPaid: z.boolean().default(false), render: z.boolean().default(true), pronunciations: z.array(PronunciationSchema).max(100).optional() }).safeParse(await h.readBody(req));
       if (!body.success) return h.json(res, 400, { error: zodMessage(body.error) });
       const entry = (await voiceCatalog()).find((v) => v.id === body.data.voice);
       if (!entry?.available) return h.json(res, 400, { error: entry ? `${entry.name}: ${entry.reason}` : 'Voz desconocida' });
-      if (entry.paid && !body.data.allowPaid) return h.json(res, 402, { error: `${entry.name} es de pago: confirma el coste estimado.` });
-      const request = VideoRequestSchema.parse({ ...readJson<object>(p.request), voice: body.data.voice, voiceSpeed: body.data.voiceSpeed, voiceStyle: body.data.voiceStyle, allowPaid: body.data.allowPaid });
+      if (entry.paid && !body.data.allowPaid && body.data.render) return h.json(res, 402, { error: `${entry.name} es de pago: confirma el coste estimado.` });
+      const prev = readJson<{ pronunciations?: unknown }>(p.request);
+      const request = VideoRequestSchema.parse({ ...prev, voice: body.data.voice, voiceSpeed: body.data.voiceSpeed, voiceStyle: body.data.voiceStyle, allowPaid: body.data.allowPaid, pronunciations: body.data.pronunciations ?? prev.pronunciations ?? [] });
       writeJson(p.request, request);
       fs.rmSync(p.voiceSettings, { force: true });
       if (body.data.render) {
@@ -288,7 +326,7 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     }
     if (parts[4] === 'files' && parts.length > 5 && method === 'GET') {
       const rel = parts.slice(5).map(decodeURIComponent).join('/');
-      if (!/^(assets\/[\w.-]+|audio\/voice\.wav)$/.test(rel)) return h.json(res, 404, { error: 'No encontrado' });
+      if (!/^(assets\/[\w.-]+|audio\/(voice|narration-full)\.wav)$/.test(rel)) return h.json(res, 404, { error: 'No encontrado' });
       const file = path.join(p.dir, rel);
       if (!fs.existsSync(file)) return h.json(res, 404, { error: 'No encontrado' });
       const type = rel.endsWith('.wav') ? 'audio/wav' : rel.endsWith('.png') ? 'image/png' : 'image/jpeg';
@@ -302,4 +340,33 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
     }
   }
   return h.json(res, 404, { error: 'No encontrado' });
+}
+
+/** Estilos para la interfaz: integrados (agrupados por dirección) y personalizados, con lo necesario para la vista previa. */
+function styleOptions() {
+  const view = (s: StyleSystem, custom = false) => ({
+    id: s.id,
+    name: s.name,
+    family: s.family,
+    description: s.description,
+    bestFor: s.bestFor,
+    custom,
+    available: true,
+    palette: s.palette,
+    inverted: s.inverted ?? null,
+    traits: { pace: s.rhythm.pace, density: s.layout.density, depth: s.depth, texture: s.texture.kind, motion: s.motion.kind, transitions: s.transitions, captions: s.captions },
+    look: { display: s.fonts.display, displayWeight: s.fonts.displayWeight, transform: s.type.transform, tracking: s.type.tracking, emphasis: s.type.emphasis, captions: s.captions, label: s.fonts.label, radius: s.radius, align: s.layout.align },
+  });
+  const custom = listCustomStyles().flatMap((c) => {
+    const st = lookupStyle(c.id);
+    return st ? [{ ...view(st, true), description: c.description || st.description, direction: c.direction }] : [];
+  });
+  return [...Object.values(STYLES).map((s) => view(s)), ...custom];
+}
+
+/** Estilos desconocidos en una petición (id inexistente o borrado): mensaje de error o null. */
+function styleProblem(r: { style: string; direction: { base: string; blend: Array<{ style: string }>; looks: string[] } | null }): string | null {
+  const ids = [r.style === 'auto' ? null : r.style, r.direction?.base, ...(r.direction?.blend.map((b) => b.style) ?? []), ...(r.direction?.looks ?? [])].filter((x): x is string => !!x);
+  const missing = ids.filter((id) => !lookupStyle(id));
+  return missing.length ? `Estilo desconocido: ${missing.join(', ')}` : null;
 }

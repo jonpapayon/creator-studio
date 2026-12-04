@@ -2,6 +2,7 @@ import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { invertStyle, type StyleSystem } from '../../../shared/director-styles';
 import type { DirectorTimeline, Motif } from '../../../shared/storyboard';
+import { contrastRatio } from '../../../shared/quality';
 import { highlightColor, lerp, progress, type Layout } from '../kit';
 
 /**
@@ -79,7 +80,7 @@ export const MotifOverlay: React.FC<{ motif: Motif; timeline: DirectorTimeline; 
     default:
       // counter / tag: bloque con golpe al cambiar (el texto nuevo cae desde arriba)
       body = (
-        <span style={{ overflow: 'hidden', display: 'inline-block', padding: `${6 * u}px ${14 * u}px`, backgroundColor: motif.kind === 'counter' ? p.primary : highlightColor(style), color: motif.kind === 'counter' ? p.onPrimary : p.ink, border: outline ? `${4 * u}px solid ${p.ink}` : 'none', boxShadow: outline ? `${6 * u}px ${6 * u}px 0 ${p.ink}` : 'none' }}>
+        <span style={{ overflow: 'hidden', display: 'inline-block', padding: `${6 * u}px ${14 * u}px`, backgroundColor: motif.kind === 'counter' ? p.primary : highlightColor(style), color: motif.kind === 'counter' ? p.onPrimary : readableOn(highlightColor(style), p.ink, base.palette.ink), border: outline ? `${4 * u}px solid ${p.ink}` : 'none', boxShadow: outline ? `${6 * u}px ${6 * u}px 0 ${p.ink}` : 'none' }}>
           <span style={{ ...mono, fontSize: 36 * u, display: 'inline-block', transform: `translateY(${(1 - hit) * -110}%)` }}>{state}</span>
         </span>
       );
@@ -90,3 +91,12 @@ export const MotifOverlay: React.FC<{ motif: Motif; timeline: DirectorTimeline; 
     </AbsoluteFill>
   );
 };
+
+/** Texto legible sobre el fondo de la etiqueta: en escenas en negativo la tinta clara pierde contraste sobre el resaltado. */
+function readableOn(bg: string, ink: string, alt: string): string {
+  try {
+    return contrastRatio(ink, bg) >= contrastRatio(alt, bg) ? ink : alt;
+  } catch {
+    return ink;
+  }
+}

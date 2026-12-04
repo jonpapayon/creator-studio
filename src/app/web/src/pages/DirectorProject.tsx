@@ -24,6 +24,11 @@ const INTENSITY: Record<string, string> = { low: 'sutil', medium: 'equilibrada',
 
 export function DirectorProject({ id }: { id: string }) {
   const [d, setD] = useState<DirectorDetail | null>(null);
+  // Nombres legibles de las voces (la petición guarda solo el id del proveedor)
+  const [voiceNames, setVoiceNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    director.voices().then((r) => setVoiceNames(Object.fromEntries(r.voices.map((v) => [v.id, v.name])))).catch(() => null);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<{ progress: number; detail: string } | null>(null);
   const [logs, setLogs] = useState<Array<{ level: string; message: string }>>([]);
@@ -74,7 +79,7 @@ export function DirectorProject({ id }: { id: string }) {
         <div>
           <h1>{storyboard?.title ?? state.title}</h1>
           <p className="sub">
-            {request.format} · {request.durationSec} s · {request.language === 'es' ? 'español' : 'inglés'} · voz {request.voice ?? 'predeterminada'} · animación {INTENSITY[request.intensity]}
+            {request.format} · {request.durationSec} s · {request.language === 'es' ? 'español' : 'inglés'} · voz {request.voice ? voiceNames[request.voice] ?? request.voice : 'predeterminada'} · animación {INTENSITY[request.intensity]}
           </p>
         </div>
         <div className="row">
@@ -137,11 +142,12 @@ export function DirectorProject({ id }: { id: string }) {
               <button className="btn ghost" onClick={() => director.openFolder(id)}>Abrir carpeta</button>
               <button className="btn ghost" onClick={run} title="Vuelve a renderizar con el storyboard actual, sin llamar a la IA">Volver a renderizar</button>
               <button className="btn ghost" onClick={() => director.run(id, true).then(load)} title="Render rápido con una voz local veloz para revisar ritmo y visuales; no sustituye al video final">Borrador rápido</button>
-              <a className="btn ghost" href={`#/voces?project=${id}`} title="Cambiar voz o interpretación y regenerar solo la narración">Voz y narración</a>
+              <a className="btn ghost" href={`#/director/${id}/narracion`} title="Escuchar, editar, dirigir y regenerar la narración frase a frase">Editor de narración</a>
+              <a className="btn ghost" href={`#/voces?project=${id}`} title="Cambiar voz o interpretación y regenerar solo la narración">Voz y dirección</a>
             </div>
             {state.draft && (
               <details style={{ margin: '12px 0' }}>
-                <summary>Borrador ({fmtDuration(state.draft.durationSec)} · voz {state.draft.voice})</summary>
+                <summary>Borrador ({fmtDuration(state.draft.durationSec)} · voz {voiceNames[state.draft.voice] ?? state.draft.voice})</summary>
                 <video className="player" style={{ aspectRatio: ASPECT[request.format], maxWidth: 260, marginTop: 8 }} src={`/api/director/projects/${id}/draft-video?t=${encodeURIComponent(state.draft.finishedAt)}`} controls playsInline />
               </details>
             )}

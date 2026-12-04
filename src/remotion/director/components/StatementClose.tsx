@@ -17,7 +17,8 @@ export const StatementClose: React.FC<{ scene: Scene }> = ({ scene }) => {
   const emph = new Set((scene.visual.emphasis ?? '').toLowerCase().split(/\s+/).filter(Boolean).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')));
   const longest = Math.max(...words.map((w) => w.length), 1);
   // Una palabra por línea si cabe; el cuerpo lo marca la palabra más larga
-  const size = Math.min((vertical ? 190 : 160) * u, content.w / (longest * 0.66));
+  // La anchura real de la fuente del estilo (layout.fw) evita que las tipografías anchas se corten
+  const size = Math.min((vertical ? 190 : 160) * u * Math.min(1, layout.fw), (content.w * 0.97) / (longest * (0.66 / layout.fw)));
   const brandAt = Math.round(fps * 1);
   const brand = progress(frame, brandAt, brandAt + 10);
   const rule = progress(frame, 2, 14);
@@ -29,7 +30,7 @@ export const StatementClose: React.FC<{ scene: Scene }> = ({ scene }) => {
           const e = progress(frame, 4 + i * 4, 10 + i * 4, (x) => 1 - Math.pow(1 - x, 3));
           const hl = emph.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
           return (
-            <span key={i} style={{ display: 'inline-block', overflow: 'hidden', verticalAlign: 'top', marginRight: '0.2em', paddingTop: '0.06em' }}>
+            <span key={i} style={{ display: 'inline-block', overflow: 'hidden', verticalAlign: 'top', marginRight: '0.2em', paddingTop: '0.06em', paddingBottom: '0.16em', marginBottom: '-0.16em' }}>
               <span style={{ display: 'inline-block', transform: `translateY(${(1 - e) * 105}%)`, ...(hl ? emphasisStyle(style, u) : {}) }}>{w}</span>
             </span>
           );

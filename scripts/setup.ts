@@ -44,6 +44,14 @@ async function main() {
     // Estilos del AI Video Director (Editorial Brutalist, Digital Systems)
     ...[500, 700].map((w): [string, string] => [`@fontsource/space-grotesk/files/space-grotesk-latin-${w}-normal.woff2`, `space-grotesk-${w}.woff2`]),
     ...[400, 700].map((w): [string, string] => [`@fontsource/jetbrains-mono/files/jetbrains-mono-latin-${w}-normal.woff2`, `jetbrains-mono-${w}.woff2`]),
+    // Sistema de estilos ampliado (Swiss, Kinetic, Premium, Minimal, Retro, 3D, Creator, Experimental, Collage)
+    ['@fontsource/inter/files/inter-latin-300-normal.woff2', 'inter-300.woff2'],
+    ['@fontsource/anton/files/anton-latin-400-normal.woff2', 'anton-400.woff2'],
+    ...[300, 600].map((w): [string, string] => [`@fontsource/fraunces/files/fraunces-latin-${w}-normal.woff2`, `fraunces-${w}.woff2`]),
+    ...[400, 600].map((w): [string, string] => [`@fontsource/fraunces/files/fraunces-latin-${w}-italic.woff2`, `fraunces-${w}-italic.woff2`]),
+    ...[700, 800].map((w): [string, string] => [`@fontsource/syne/files/syne-latin-${w}-normal.woff2`, `syne-${w}.woff2`]),
+    ...[400, 700].map((w): [string, string] => [`@fontsource/space-mono/files/space-mono-latin-${w}-normal.woff2`, `space-mono-${w}.woff2`]),
+    ...[500, 800].map((w): [string, string] => [`@fontsource/unbounded/files/unbounded-latin-${w}-normal.woff2`, `unbounded-${w}.woff2`]),
   ];
   for (const [src, dst] of fonts) {
     const to = path.join(PATHS.publicDir, 'fonts', dst);

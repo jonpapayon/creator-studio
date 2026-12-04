@@ -1,4 +1,5 @@
-import { resolveTransition, STYLES } from '../../shared/director-styles';
+import { resolveTransition } from '../../shared/director-styles';
+import { resolveStoryboardStyles } from './style-registry';
 import { FORMATS, type DirectorTimeline, type Storyboard, type TimedWord, type VideoRequest } from '../../shared/storyboard';
 import { LEAD_IN, SCENE_GAP, TAIL } from './creative/budget';
 
@@ -38,10 +39,16 @@ export function buildTimeline(params: {
   images: Map<string, { file: string; credit: string }>;
 }): BuiltTimeline {
   const { request, storyboard, audio } = params;
-  const style = STYLES[storyboard.style];
+  const resolved = resolveStoryboardStyles(storyboard);
+  const style = resolved.styles[resolved.key]!;
   const { width, height } = FORMATS[request.format];
   // Transiciones normalizadas al estilo (la primera escena siempre entra por corte)
-  const scenes = storyboard.scenes.map((s, i) => ({ ...s, transition: i === 0 ? ('cut' as const) : resolveTransition(style, s.transition) }));
+  // Cada escena con su look (estilo secundario de la dirección) resuelve la transición con su propio estilo
+  const styleOf = (look: string | null | undefined) => (look && resolved.styles[look]) || style;
+  const scenes = storyboard.scenes.map((s, i) => ({ ...s, transition: i === 0 ? ('cut' as const) : resolveTransition(styleOf(s.look), s.transition) }));
+  // Ritmo de edición del estilo: tempo de las pausas entre escenas (la voz no se toca)
+  const PACE_GAP = { slow: 1.2, measured: 1, brisk: 0.88, rapid: 0.72 } as const;
+  const gapK = PACE_GAP[style.rhythm?.pace ?? 'measured'];
   const voiceStarts: number[] = [];
   const words: TimedWord[] = [];
   const bounds: Array<[number, number]> = [];
@@ -52,7 +59,7 @@ export function buildTimeline(params: {
     const start = t;
     const voiceAt = start + (i === 0 ? LEAD_IN : VOICE_DELAY);
     const isLast = i === scenes.length - 1;
-    const end = Math.max(start + MIN_SCENE, start + (s.minDurationSec ?? 0), voiceAt + a.durationSec + (isLast ? TAIL : (a.gapAfter ?? SCENE_GAP)) + (a.holdAfter ?? 0));
+    const end = Math.max(start + MIN_SCENE, start + (s.minDurationSec ?? 0), voiceAt + a.durationSec + (isLast ? TAIL : Math.max(0.12, (a.gapAfter ?? SCENE_GAP) * gapK)) + (a.holdAfter ?? 0));
     voiceStarts.push(voiceAt);
     for (const w of a.words) words.push({ text: w.text, start: round3(voiceAt + w.start), end: round3(voiceAt + w.end) });
     bounds.push([start, end]);
@@ -67,7 +74,7 @@ export function buildTimeline(params: {
       scene: s,
       startFrame,
       durationInFrames: endFrame - startFrame,
-      overlapOut: next && next.transition !== 'cut' ? style.transitionFrames : 0,
+      overlapOut: next && next.transition !== 'cut' ? styleOf(next.look).transitionFrames : 0,
       image: params.images.get(s.id) ?? null,
     };
   });
@@ -79,7 +86,8 @@ export function buildTimeline(params: {
       height,
       fps: FPS,
       durationInFrames,
-      style: storyboard.style,
+      style: resolved.key,
+      styles: resolved.styles,
       intensity: request.intensity,
       language: request.language,
       title: storyboard.title,

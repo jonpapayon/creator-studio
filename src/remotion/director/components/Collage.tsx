@@ -1,7 +1,8 @@
 import React from 'react';
-import { Img, useCurrentFrame, useVideoConfig } from 'remotion';
+import { useCurrentFrame, useVideoConfig } from 'remotion';
 import type { Scene, TimedScene } from '../../../shared/storyboard';
 import { displayType, Emphasis, headlineSize, highlightColor, lerp, sceneCues, useEnter, useScene } from '../kit';
+import { StyledImage } from '../treatment';
 
 /**
  * Collage editorial: bloques geométricos, la foto de la escena (si hay) recortada en un marco duro,
@@ -22,7 +23,7 @@ export const Collage: React.FC<{ scene: Scene; image: TimedScene['image'] }> = (
   const blockB = useEnter(4);
   const photoIn = useEnter(6);
   const head = useEnter(10);
-  const size = headlineSize(scene.onScreenText, u, vertical ? 112 : 96, 64);
+  const size = headlineSize(scene.onScreenText, u, vertical ? 112 : 96, 64, layout.hs);
   const photo = { w: content.w * (vertical ? 0.78 : 0.46), h: content.h * (vertical ? 0.5 : 0.8) };
   const photoX = flip ? content.x : content.x + content.w - photo.w;
   const photoY = content.y + (vertical ? 0 : content.h * 0.1);
@@ -56,7 +57,7 @@ export const Collage: React.FC<{ scene: Scene; image: TimedScene['image'] }> = (
         }}
       >
         {image ? (
-          <Img src={`${baseUrl}/${image.file}`} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter, transform: `scale(${1.06 + 0.04 * (frame / durationInFrames)})` }} />
+          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: `scale(${1.06 + 0.04 * (frame / durationInFrames)})` }} />
         ) : (
           <div style={{ width: '100%', height: '100%', background: `repeating-linear-gradient(${flip ? 45 : -45}deg, ${p.ink} 0 ${18 * u}px, ${p.primary} ${18 * u}px ${36 * u}px)`, opacity: 0.9 }} />
         )}

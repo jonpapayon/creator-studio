@@ -17,7 +17,7 @@ export const NetworkTitle: React.FC<{ scene: Scene }> = ({ scene }) => {
   const plan = sceneCues(scene, spoken, fps, durationInFrames);
   const words = scene.onScreenText.split(/\s+/).filter(Boolean);
   const emph = new Set((scene.visual.emphasis ?? '').toLowerCase().split(/\s+/).filter(Boolean));
-  const size = headlineSize(scene.onScreenText, u, vertical ? 150 : 128, 84);
+  const size = headlineSize(scene.onScreenText, u, vertical ? 150 : 128, 84, layout.hs);
   // Red: nodos deterministas en todo el cuadro (más densos fuera del bloque del titular)
   const N = 34;
   const nodes = Array.from({ length: N }, (_, k) => ({
@@ -77,7 +77,7 @@ export const NetworkTitle: React.FC<{ scene: Scene }> = ({ scene }) => {
         </div>
         <div style={{ marginTop: 40 * u, display: 'flex', gap: 18 * u, alignItems: 'center', opacity: settled }}>
           <span style={{ width: 70 * u * settled, height: 10 * u, backgroundColor: highlightColor(style) }} />
-          <span style={{ ...labelType(style, 26 * u), color: p.ink }}>{nodes.filter((n) => frame >= n.born).length.toString().padStart(3, '0')} DATOS / HOY</span>
+          <span style={{ ...labelType(style, 26 * u), color: p.ink }}>{scene.visual.label ?? `${nodes.filter((n) => frame >= n.born).length.toString().padStart(3, '0')} DATOS / HOY`}</span>
         </div>
       </div>
     </>

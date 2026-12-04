@@ -15,10 +15,12 @@ import { OfflineCreative } from './creative/offline';
 import { LLMScriptGenerator, type Script, type ScriptGenerator } from './creative/script';
 import { LLMStoryboardGenerator, type StoryboardGenerator } from './creative/storyboard';
 import { LLMConceptDirector, type ConceptDirector } from './creative/concept';
+import { LLMArtDirector, OfflineArtDirector, type ArtDirector, type DirectionProposal } from './creative/art-director';
 import { extractNarration, verbatimScript } from './creative/verbatim';
 import { ClaudeLLM, hasAnthropicCredentials } from './llm';
 import { renderDirectorVideo } from './renderer';
-import { addAt, SFX_TRIM, sfxLead, synthSfx } from './sfx';
+import { addAt, characterizeSfx, SFX_TRIM, sfxLead, synthSfx as rawSfx } from './sfx';
+import { timelineStyle } from '../../shared/director-styles';
 import { layerEnterFrame, sceneCues } from '../../shared/cues';
 import { syncWords } from './subtitles';
 import { buildTimeline, type BuiltTimeline, type SceneAudio } from './timeline';
@@ -37,6 +39,8 @@ import { defaultVoiceId, draftVoiceFor, estimateCost, narrateScenes, providerFor
  */
 export interface CreativeStack {
   name: string;
+  /** Dirección creativa (estilo, mezcla y looks) cuando la petición pide «auto». */
+  art: ArtDirector;
   /** Etapa de concepto (opcional: el generador local no la tiene). */
   concept?: ConceptDirector;
   director: CreativeDirector;
@@ -47,10 +51,10 @@ export interface CreativeStack {
 export function createCreativeStack(provider = process.env.DIRECTOR_LLM?.trim() || 'auto'): CreativeStack {
   if (provider === 'offline' || (provider === 'auto' && !hasAnthropicCredentials())) {
     const o = new OfflineCreative();
-    return { name: 'offline', director: o, script: o, storyboard: o };
+    return { name: 'offline', art: new OfflineArtDirector(), director: o, script: o, storyboard: o };
   }
   const llm = new ClaudeLLM();
-  return { name: llm.name, concept: new LLMConceptDirector(llm), director: new LLMCreativeDirector(llm), script: new LLMScriptGenerator(llm), storyboard: new LLMStoryboardGenerator(llm) };
+  return { name: llm.name, art: new LLMArtDirector(llm), concept: new LLMConceptDirector(llm), director: new LLMCreativeDirector(llm), script: new LLMScriptGenerator(llm), storyboard: new LLMStoryboardGenerator(llm) };
 }
 
 export interface DirectorResult {
@@ -96,6 +100,19 @@ export async function runDirector(opts: {
     const creative = opts.creative ?? createCreativeStack();
     if (creative.name === 'offline') warn(hasAnthropicCredentials() ? 'Modo offline: generador local por reglas (calidad reducida).' : 'Sin credenciales de Anthropic: se usa el generador local por reglas (calidad reducida).');
     info(`Proveedor creativo: ${creative.name}`);
+    // Etapa −1 — dirección creativa: si la petición deja el estilo en «auto», el Art Director la propone
+    if (!request.direction && request.style === 'auto') {
+      progress(0.005, 'Art Director: dirección creativa');
+      let proposal: DirectionProposal | null = fs.existsSync(p.direction) ? readJson<DirectionProposal>(p.direction) : null;
+      if (!proposal) {
+        proposal = await creative.art.propose(request);
+        writeJson(p.direction, proposal);
+      }
+      request = { ...request, direction: proposal.recommended };
+      writeJson(p.request, request);
+      const d = proposal.recommended;
+      info(`Dirección creativa: «${d.name ?? d.base}» — base ${d.base}${d.blend.length ? ` + ${d.blend.map((b) => `${b.style} (${b.dims.join(', ')})`).join(', ')}` : ''}${d.looks.length ? ` · looks: ${d.looks.join(', ')}` : ''}${proposal.recent.length ? ` · recientes evitados: ${proposal.recent.join(', ')}` : ''}`);
+    }
     // Etapa 0 — concepto: el elegido por el usuario o, si no hay, el recomendado de 2–3 propuestas
     progress(0.01, 'Concept Director: concepto');
     let concept: Concept | null = request.concept;
@@ -223,13 +240,16 @@ export async function prepareTimeline(o: {
   audio.forEach((a, i) => addAt(track, a.samples, built.voiceStarts[i]!, fs48, 0));
   if (request.sfx) {
     const tl = built.timeline;
-    const base = request.sfxVolumeDb;
+    // Carácter y nivel de los efectos según el estilo (analógico, glitch, suave…)
+    const st = timelineStyle(tl);
+    const synthSfx = (t: Parameters<typeof rawSfx>[0], sr: number) => characterizeSfx(rawSfx(t, sr), st.sfx.character, sr);
+    const base = request.sfxVolumeDb + st.sfx.levelDb;
     for (const ts of tl.scenes) {
       const s = ts.scene;
       const startSec = ts.startFrame / tl.fps;
       // Efecto de entrada de la escena
       // Transiciones originales sin efecto propio: barrido suave automático
-      if (s.sfx === 'none' && request.sfxCues && ['iris', 'push', 'bars'].includes(s.transition)) addAt(track, synthSfx('whoosh', fs48), Math.max(0, startSec - 0.12), fs48, base - 5);
+      if (s.sfx === 'none' && request.sfxCues && ['iris', 'push', 'bars', 'flip', 'tear', 'film', 'glitch'].includes(s.transition)) addAt(track, synthSfx('whoosh', fs48), Math.max(0, startSec - 0.12), fs48, base - 5);
       if (s.sfx !== 'none') addAt(track, synthSfx(s.sfx, fs48), Math.max(0, startSec + sfxLead(s.sfx) + (s.sfx === 'whoosh' || s.sfx === 'rise' || s.sfx === 'impact' ? 0 : 0.3)), fs48, base + SFX_TRIM[s.sfx]);
       // Efectos sincronizados con los elementos del componente (los mismos frames que la animación)
       if (request.sfxCues) {
@@ -280,13 +300,13 @@ async function naturalVoice(id: string, request: VideoRequest, storyboard: Story
   if (entry && !entry.available) throw new Error(`La voz ${entry.name} no está disponible: ${entry.reason}`);
   const fullText = storyboard.scenes.map((s) => s.narration).join(' ');
   if (entry?.paid) {
-    const cost = estimateCost(voice, fullText);
+    const cost = estimateCost(voice, fullText, undefined, request.voiceStyle);
     if (!request.allowPaid) throw new Error(`La voz ${entry.name} es de pago (≈US$${(cost ?? 0).toFixed(3)} para este guion). Autorízala explícitamente (casilla de coste en la interfaz o --allow-paid) o elige una voz gratuita.`);
     info(`Voz de pago autorizada: ${entry.name} · coste estimado ≈US$${(cost ?? 0).toFixed(3)}`);
   }
-  const scenes = storyboard.scenes.map((s) => ({ id: s.id, narration: s.narration, onScreenText: s.onScreenText, emphasis: s.visual.emphasis, voiceTake: s.voiceTake }));
+  const scenes = narrationScenes(storyboard);
   const narrate = (speed: number) =>
-    narrateScenes(scenes, { voice, speed, style: request.voiceStyle, language: request.language, onProgress: (f, d) => progress(0.22 + 0.18 * f, d) });
+    narrateScenes(scenes, { voice, speed, style: request.voiceStyle, language: request.language, pronunciations: request.pronunciations, onProgress: (f, d) => progress(0.22 + 0.18 * f, d), onInfo: info });
   let speed = request.voiceSpeed;
   let narr = await narrate(speed);
   // Duración real de cada escena: la mayor entre su duración mínima (storyboard) y voz + pausa
@@ -294,7 +314,10 @@ async function naturalVoice(id: string, request: VideoRequest, storyboard: Story
   const voiced = (x: (typeof narr)[number], i: number, n: typeof narr) => (i === 0 ? LEAD_IN : 0.12) + x.durationSec + (i < n.length - 1 ? x.gapAfterSec : TAIL);
   const total = (n: typeof narr) => n.reduce((a, x, i) => a + Math.max(minDur.get(x.sceneId) ?? 0, voiced(x, i, n)), 0);
   let est = total(narr);
-  if (est > request.durationSec * 1.1 && provider.capabilities.perSegmentRate) {
+  // Con una voz de pago no se acelera automáticamente: cambiaría todas las frases y se volverían a cobrar
+  if (est > request.durationSec * 1.1 && provider.capabilities.perSegmentRate && entry?.paid) {
+    warn(`La narración dura ${est.toFixed(1)}s para ${request.durationSec}s pedidos. Con una voz de pago no se acelera sola (habría que regenerar y pagar todas las frases): acorta el guion o sube la velocidad en el editor de narración.`);
+  } else if (est > request.durationSec * 1.1 && provider.capabilities.perSegmentRate) {
     const target = Math.min(speed * 1.08, speed * (est / (request.durationSec * 1.05)));
     if (target - speed > 0.015) {
       info(`Narración de ${est.toFixed(1)}s para ${request.durationSec}s pedidos: ritmo ${speed.toFixed(2)} → ${target.toFixed(2)} (máx. +8 %)`);
@@ -323,6 +346,11 @@ async function naturalVoice(id: string, request: VideoRequest, storyboard: Story
     gapAfter: i < narr.length - 1 ? Math.max(0.12, n.gapAfterSec - 0.12) : undefined,
     holdAfter: holds.get(n.sceneId) ?? 0,
   }));
+}
+
+/** Escenas tal como las recibe el motor de narración (mismo análisis en el pipeline y en el editor). */
+export function narrationScenes(storyboard: Storyboard) {
+  return storyboard.scenes.map((s) => ({ id: s.id, narration: s.narration, onScreenText: s.onScreenText, emphasis: s.visual.emphasis, voiceTake: s.voiceTake, voiceSegments: s.voiceSegments }));
 }
 
 /** Versión para la vista previa: carga petición y storyboard guardados y devuelve la línea de tiempo. */

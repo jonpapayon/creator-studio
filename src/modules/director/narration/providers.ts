@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, run } from '../../../shared/exec';
 import { PATHS } from '../../../shared/paths';
-import { personaInstruction, type NarrationSegment, type VoiceStyle } from '../../../shared/narration';
+import { type NarrationSegment, type VoiceStyle } from '../../../shared/narration';
+import { directionInstruction, directionOf } from '../../../shared/voice-direction';
 import { readWav, toMono } from '../../audio/wav';
 import { MacSayVoice, PIPER_BIN, PIPER_MODELS } from '../voice';
+import { ElevenLabsProvider } from './elevenlabs';
 
 /**
  * Proveedores del Natural Voice Engine. Cada uno declara lo que su motor hace de verdad
@@ -26,6 +28,11 @@ export interface VoiceCapabilities {
   pauses: 'native' | 'inserted';
   /** Postproducción: completa (EQ + compresión) o ligera (nivel + paso alto) para modelos que ya suenan pulidos. */
   post?: 'full' | 'light';
+  /**
+   * Control de pronunciación con whisper: «retake» = modelo local gratuito que puede omitir palabras, se repiten
+   * las tomas dudosas automáticamente; «report» = de pago, solo se informa (repetir cuesta dinero: decide el usuario).
+   */
+  verify?: 'retake' | 'report';
 }
 
 export interface VoiceEntry {
@@ -39,6 +46,10 @@ export interface VoiceEntry {
   paid: boolean;
   /** Coste orientativo (texto para la interfaz) si es de pago. */
   cost: string | null;
+  /** URL pública de una muestra del propio proveedor (sin coste), si la hay. */
+  previewUrl?: string | null;
+  /** Modelos del proveedor entre los que se puede elegir (VoiceStyle.model). */
+  models?: Array<{ id: string; name: string; note: string }>;
   /** Tiempo de generación aproximado por cada segundo de audio. */
   speed: string;
   available: boolean;
@@ -53,6 +64,10 @@ export interface RenderContext {
   style: VoiceStyle;
   language: 'es' | 'en';
   onProgress?: (done: number, total: number) => void;
+  /** Texto vecino de cada frase (por índice global), para motores que encadenan la entonación entre frases. */
+  neighbors?: Map<number, { prev: string | null; next: string | null }>;
+  /** Uso real facturado por el proveedor (créditos/caracteres), para el registro de costes. */
+  onUsage?: (u: { provider: string; voice: string; chars: number; credits: number | null }) => void;
 }
 
 export interface RenderResult {
@@ -67,15 +82,20 @@ export interface NarrationProvider {
   readonly capabilities: VoiceCapabilities;
   catalog(): Promise<VoiceEntry[]>;
   owns(voice: string): boolean;
+  /**
+   * Clave de caché de una frase: depende solo de lo que el motor recibe para ESA frase (texto hablado, voz,
+   * ajustes, toma). Cambiar otra frase no la cambia, así que editar una frase no regenera las demás.
+   */
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string;
   /** Genera de una vez todas las frases que lo necesiten (motores lentos con carga de modelo). */
   prefetch?(segments: NarrationSegment[], ctx: RenderContext): Promise<void>;
   render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult>;
   /** Coste estimado (USD) de narrar estos caracteres/segundos, si es de pago. */
-  estimateCost?(chars: number, seconds: number): number;
+  estimateCost?(chars: number, seconds: number, style?: VoiceStyle): number;
 }
 
-const CACHE = path.join(PATHS.cache, 'tts');
-const hash = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 20);
+export const CACHE = path.join(PATHS.cache, 'tts');
+export const hash = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 20);
 
 /** Convierte cualquier audio a PCM mono 48 kHz. */
 export async function decode48k(file: string): Promise<Float32Array> {
@@ -87,7 +107,7 @@ export async function decode48k(file: string): Promise<Float32Array> {
 }
 
 /** Caché por contenido: genera el archivo una vez y lo decodifica a 48 kHz. */
-async function cached(key: string, ext: string, make: (out: string) => Promise<void>): Promise<Float32Array> {
+export async function cached(key: string, ext: string, make: (out: string) => Promise<void>): Promise<Float32Array> {
   fs.mkdirSync(CACHE, { recursive: true });
   const final = path.join(CACHE, `${key}.48k.wav`);
   if (fs.existsSync(final)) return toMono(readWav(final));
@@ -101,15 +121,16 @@ async function cached(key: string, ext: string, make: (out: string) => Promise<v
 
 /** Divide la frase en sus pausas internas (puntos suspensivos, dos puntos) para insertarlas como silencio. */
 export function splitInner(seg: NarrationSegment): Array<{ text: string; pauseMs: number }> {
-  if (!seg.innerPauses.length) return [{ text: seg.text, pauseMs: 0 }];
+  const text = seg.spoken ?? seg.text;
+  if (!seg.innerPauses.length) return [{ text, pauseMs: 0 }];
   const out: Array<{ text: string; pauseMs: number }> = [];
   let from = 0;
   for (const p of seg.innerPauses) {
-    const t = seg.text.slice(from, p.at).trim();
+    const t = text.slice(from, p.at).trim();
     if (t) out.push({ text: t, pauseMs: p.ms });
     from = p.at;
   }
-  const rest = seg.text.slice(from).trim();
+  const rest = text.slice(from).trim();
   if (rest) out.push({ text: rest, pauseMs: 0 });
   return out;
 }
@@ -153,22 +174,34 @@ export class PiperProvider implements NarrationProvider {
     });
   }
 
+  /** Trozos de la frase (separados por sus pausas internas) con los parámetros y la clave de cada uno. */
+  private pieces(seg: NarrationSegment, ctx: RenderContext) {
+    const id = ctx.voice.replace(/^piper:/, '');
+    const ex = ctx.style.expressiveness;
+    return splitInner(seg).map((piece) => {
+      const lengthScale = round3(1 / (ctx.speed * seg.rate));
+      // Más ruido de generación = más variación de entonación y duración (sin pasarse: a partir de ~0.8 se degrada)
+      // Cada toma varía ligeramente el ruido de generación: otra interpretación del mismo texto
+      const tk = seg.take ?? 0;
+      const noise = round3(0.45 + 0.3 * ex + (tk ? ((tk % 5) - 2) * 0.03 : 0));
+      const noiseW = round3(0.55 + 0.35 * ex + (tk ? ((tk % 3) - 1) * 0.05 : 0));
+      return { ...piece, lengthScale, noise, noiseW, key: hash(['piper2', id, piece.text, lengthScale, noise, noiseW, tk]) };
+    });
+  }
+
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string {
+    return hash(['piper-seg', this.pieces(seg, ctx).map((p) => [p.key, p.pauseMs])]);
+  }
+
   async render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult> {
     const id = ctx.voice.replace(/^piper:/, '');
     const model = path.join(PIPER_MODELS, `${id}.onnx`);
     if (!fs.existsSync(model)) throw new Error(`Voz Piper no instalada: ${id}`);
-    const ex = ctx.style.expressiveness;
     const parts: Float32Array[] = [];
     for (const seg of segments) {
       const pieces: Float32Array[] = [];
-      for (const piece of splitInner(seg)) {
-        const lengthScale = round3(1 / (ctx.speed * seg.rate));
-        // Más ruido de generación = más variación de entonación y duración (sin pasarse: a partir de ~0.8 se degrada)
-        // Cada toma varía ligeramente el ruido de generación: otra interpretación del mismo texto
-        const tk = seg.take ?? 0;
-        const noise = round3(0.45 + 0.3 * ex + (tk ? ((tk % 5) - 2) * 0.03 : 0));
-        const noiseW = round3(0.55 + 0.35 * ex + (tk ? ((tk % 3) - 1) * 0.05 : 0));
-        const key = hash(['piper2', id, piece.text, lengthScale, noise, noiseW, tk]);
+      for (const piece of this.pieces(seg, ctx)) {
+        const { lengthScale, noise, noiseW, key } = piece;
         const x = await cached(key, 'wav', async (out) => {
           const txt = `${out}.txt`;
           fs.writeFileSync(txt, piece.text);
@@ -220,13 +253,22 @@ export class SayProvider implements NarrationProvider {
     }));
   }
 
+  private text(seg: NarrationSegment, ctx: RenderContext): string {
+    let text = seg.spoken ?? seg.text;
+    // Pausas primero (sus posiciones son del texto hablado), luego el énfasis
+    for (const p of [...seg.innerPauses].reverse()) text = `${text.slice(0, p.at)}[[slnc ${p.ms}]] ${text.slice(p.at)}`;
+    if (ctx.style.expressiveness >= 0.3 || seg.userEmphasis) for (const w of seg.emphasis) text = text.replace(new RegExp(`(^|[^\\p{L}])(${escapeRe(w)})(?![\\p{L}])`, 'u'), '$1[[emph +]]$2');
+    return text;
+  }
+
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string {
+    return hash(['say1', ctx.voice, this.text(seg, ctx), round3(ctx.speed * seg.rate)]);
+  }
+
   async render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult> {
     const parts: Float32Array[] = [];
     for (const seg of segments) {
-      let text = seg.text;
-      if (ctx.style.expressiveness >= 0.3) for (const w of seg.emphasis) text = text.replace(new RegExp(`(^|[^\\p{L}])(${escapeRe(w)})(?![\\p{L}])`, 'u'), '$1[[emph +]]$2');
-      for (const p of [...seg.innerPauses].reverse()) text = `${text.slice(0, p.at)}[[slnc ${p.ms}]] ${text.slice(p.at)}`;
-      const clip = await this.say.synthesize(text, { voice: ctx.voice, speed: ctx.speed * seg.rate });
+      const clip = await this.say.synthesize(this.text(seg, ctx), { voice: ctx.voice, speed: ctx.speed * seg.rate });
       parts.push(clip.samples);
     }
     return { parts, pausesIncluded: false };
@@ -241,6 +283,7 @@ export const VOICE_REFS = path.join(PATHS.root, 'assets', 'voices');
 
 /** Pasos de refinado del audio de Chatterbox (el modelo trae 10; 20 suenan más limpios). */
 const CBX_FLOW_STEPS = 20;
+const CBX_TEMPERATURE = 0.6;
 
 const CBX_REFS: Record<string, { name: string; gender: 'male' | 'female'; file: string; description: string }> = {
   'chatterbox:aldo-es-mx': {
@@ -255,7 +298,7 @@ export class ChatterboxProvider implements NarrationProvider {
   readonly name = 'chatterbox';
   readonly label = 'Chatterbox (local, gratis, lento)';
   // Sin control de ritmo ni de énfasis por palabra; sí expresividad (exaggeration) por frase
-  readonly capabilities: VoiceCapabilities = { emphasis: false, instructions: false, perSegmentRate: false, expressiveness: true, pauses: 'inserted', post: 'light' };
+  readonly capabilities: VoiceCapabilities = { emphasis: false, instructions: false, perSegmentRate: false, expressiveness: true, pauses: 'inserted', post: 'light', verify: 'retake' };
 
   owns(voice: string) {
     return voice.startsWith('chatterbox:');
@@ -287,7 +330,25 @@ export class ChatterboxProvider implements NarrationProvider {
     });
   }
 
-  private item(seg: NarrationSegment, ctx: RenderContext) {
+  /**
+   * Solo frases muy largas (más de 34 palabras) en trozos por comas/dos puntos. Medido: con temperatura 0,6 y
+   * arranque neutro, una frase de 30 palabras sale bien entera, y los trozos que empiezan a mitad de frase se
+   * articulan peor; por eso apenas se divide. Los trozos se unen después con una pausa breve.
+   */
+  static chunks(text: string, max = 34): string[] {
+    const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+    if (words(text) <= max) return [text];
+    const parts = text.split(/(?<=[,:;])\s+/);
+    const out: string[] = [];
+    for (const part of parts) {
+      const last = out[out.length - 1];
+      if (last && words(last) + words(part) <= max) out[out.length - 1] = `${last} ${part}`;
+      else out.push(part);
+    }
+    return out;
+  }
+
+  private item(seg: NarrationSegment, ctx: RenderContext, chunk?: string) {
     const ex = ctx.style.expressiveness;
     // exaggeration: emoción del modelo. En las pruebas, valores altos (>0,6) con guía baja arrastran la
     // articulación y suenan a máquina; se mantiene en un rango moderado (0,38–0,52) que varía con el papel
@@ -295,15 +356,26 @@ export class ChatterboxProvider implements NarrationProvider {
     const exaggeration = round3(Math.min(0.52, Math.max(0.38, 0.38 + 0.1 * ex * (0.4 + seg.energy) + 0.04 * ctx.style.intensity)));
     const cfg = 0.5;
     const ref = CBX_REFS[ctx.voice]!;
-    const text = seg.text.replace(/…/g, '...');
+    // Arranque neutro («... »): el modelo tiende a perder o deformar la primera palabra («Con esos» → «En esos»);
+    // con unos puntos suspensivos delante la articula bien. El silencio inicial se recorta después.
+    const text = `... ${(chunk ?? seg.spoken ?? seg.text).replace(/…/g, '...')}`;
     const seed = 7 + (seg.take ?? 0) * 101;
-    const key = hash(['cbx2', ctx.voice, ref.file, text, exaggeration, cfg, 0.8, seed, CBX_FLOW_STEPS]);
-    return { id: key, text, exaggeration, cfg_weight: cfg, temperature: 0.8, seed, ref: path.join(VOICE_REFS, ref.file) };
+    // Temperatura 0,6 (medido: articula mejor que 0,8 sin perder naturalidad)
+    const key = hash(['cbx3', ctx.voice, ref.file, text, exaggeration, cfg, CBX_TEMPERATURE, seed, CBX_FLOW_STEPS]);
+    return { id: key, text, exaggeration, cfg_weight: cfg, temperature: CBX_TEMPERATURE, seed, ref: path.join(VOICE_REFS, ref.file) };
+  }
+
+  private items(seg: NarrationSegment, ctx: RenderContext) {
+    return ChatterboxProvider.chunks(seg.spoken ?? seg.text).map((c) => this.item(seg, ctx, c));
+  }
+
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string {
+    return hash(['cbx-seg', this.items(seg, ctx).map((i) => i.id)]);
   }
 
   async prefetch(segments: NarrationSegment[], ctx: RenderContext): Promise<void> {
     if (!ChatterboxProvider.available()) throw new Error('Chatterbox no está instalado');
-    const items = segments.map((s) => this.item(s, ctx));
+    const items = segments.flatMap((s) => this.items(s, ctx));
     const missing = items.filter((it) => !fs.existsSync(path.join(CACHE, `${it.id}.48k.wav`)));
     if (!missing.length) return;
     const outDir = path.join(CACHE, 'cbx-out');
@@ -330,7 +402,11 @@ export class ChatterboxProvider implements NarrationProvider {
 
   async render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult> {
     await this.prefetch(segments, ctx);
-    return { parts: segments.map((s) => toMono(readWav(path.join(CACHE, `${this.item(s, ctx).id}.48k.wav`)))), pausesIncluded: false };
+    const gap = new Float32Array(Math.round(0.14 * FS));
+    return {
+      parts: segments.map((s) => concatAll(this.items(s, ctx).flatMap((it, k, all) => [trimQuiet(toMono(readWav(path.join(CACHE, `${it.id}.48k.wav`)))), ...(k < all.length - 1 ? [gap] : [])]))),
+      pausesIncluded: false,
+    };
   }
 }
 
@@ -345,7 +421,8 @@ export class AzureProvider implements NarrationProvider {
   readonly name = 'azure';
   readonly label = 'Azure AI Speech (API, de pago con nivel gratuito)';
   // SSML real: <break>, <prosody> por frase y por palabra destacada
-  readonly capabilities: VoiceCapabilities = { emphasis: true, instructions: false, perSegmentRate: true, expressiveness: false, pauses: 'native' };
+  // Se sintetiza frase a frase (para poder regenerar una sola); las pausas entre frases las inserta el motor
+  readonly capabilities: VoiceCapabilities = { emphasis: true, instructions: false, perSegmentRate: true, expressiveness: false, pauses: 'inserted' };
 
   owns(voice: string) {
     return voice.startsWith('azure:');
@@ -385,7 +462,7 @@ export class AzureProvider implements NarrationProvider {
     const name = voice.replace(/^azure:/, '');
     const body = segments
       .map((seg, i) => {
-        let t = xml(seg.text).replace(/…|\.\.\./g, '…');
+        let t = xml(seg.spoken ?? seg.text).replace(/…|\.\.\./g, '…');
         for (const p of seg.innerPauses) t = t.replace(/(…|:)\s/, `$1<break time="${p.ms}ms"/> `);
         if (ex >= 0.3) {
           for (const w of seg.emphasis) {
@@ -400,20 +477,32 @@ export class AzureProvider implements NarrationProvider {
     return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="es-MX"><voice name="${name}">${body}</voice></speak>`;
   }
 
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string {
+    return hash(['azure2', AzureProvider.ssml([seg], ctx.voice, ctx.speed, ctx.style.expressiveness), seg.take ?? 0]);
+  }
+
   async render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult> {
     const c = this.creds();
     if (!c) throw new Error('Azure no está configurado (AZURE_SPEECH_KEY, AZURE_SPEECH_REGION)');
-    const body = AzureProvider.ssml(segments, ctx.voice, ctx.speed, ctx.style.expressiveness);
-    const x = await cached(hash(['azure1', body, segments[0]?.take ?? 0]), 'wav', async (out) => {
-      const res = await fetch(`https://${c.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-        method: 'POST',
-        headers: { 'Ocp-Apim-Subscription-Key': c.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'riff-48khz-16bit-mono-pcm', 'User-Agent': 'creator-studio' },
-        body,
-      });
-      if (!res.ok) throw new Error(`Azure TTS: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-      fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
-    });
-    return { parts: [x], pausesIncluded: true };
+    const parts: Float32Array[] = [];
+    for (const seg of segments) {
+      const body = AzureProvider.ssml([seg], ctx.voice, ctx.speed, ctx.style.expressiveness);
+      parts.push(
+        await cached(this.segmentKey(seg, ctx), 'wav', async (out) => {
+          const res = await fetch(`https://${c.region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+            method: 'POST',
+            headers: { 'Ocp-Apim-Subscription-Key': c.key, 'Content-Type': 'application/ssml+xml', 'X-Microsoft-OutputFormat': 'riff-48khz-16bit-mono-pcm', 'User-Agent': 'creator-studio' },
+            body,
+          });
+          if (res.status === 401 || res.status === 403) throw new Error(`Azure TTS rechazó la clave (HTTP ${res.status}): revisa AZURE_SPEECH_KEY y AZURE_SPEECH_REGION.`);
+          if (res.status === 429) throw new Error('Azure TTS: límite de peticiones o cuota alcanzada (HTTP 429). Espera o revisa tu plan.');
+          if (!res.ok) throw new Error(`Azure TTS: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+          fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+        }),
+      );
+      ctx.onUsage?.({ provider: this.name, voice: ctx.voice, chars: (seg.spoken ?? seg.text).length, credits: null });
+    }
+    return { parts, pausesIncluded: false };
   }
 }
 
@@ -461,25 +550,37 @@ export class OpenAIProvider implements NarrationProvider {
     }));
   }
 
+  private params(seg: NarrationSegment, ctx: RenderContext) {
+    const voice = ctx.voice.replace(/^openai:/, '');
+    const gender = OPENAI_VOICES.find((v) => v.id === ctx.voice)?.gender ?? null;
+    const instructions = `${directionInstruction(directionOf(ctx.style, ctx.language), gender)}\n${seg.instruction}`;
+    const speed = round3(Math.max(0.25, Math.min(4, ctx.speed * seg.rate)));
+    return { voice, instructions, speed, input: seg.spoken ?? seg.text };
+  }
+
+  segmentKey(seg: NarrationSegment, ctx: RenderContext): string {
+    const p = this.params(seg, ctx);
+    return hash(['openai2', p.voice, p.input, p.instructions, p.speed, seg.take ?? 0]);
+  }
+
   async render(segments: NarrationSegment[], ctx: RenderContext): Promise<RenderResult> {
     const key = process.env.OPENAI_API_KEY?.trim();
     if (!key) throw new Error('OpenAI no está configurado (OPENAI_API_KEY)');
-    const voice = ctx.voice.replace(/^openai:/, '');
-    const gender = OPENAI_VOICES.find((v) => v.id === ctx.voice)?.gender ?? null;
-    const persona = personaInstruction(ctx.language, gender);
     const parts: Float32Array[] = [];
     for (const seg of segments) {
-      const instructions = `${persona}\n${seg.instruction}`;
-      const speed = round3(Math.max(0.25, Math.min(4, ctx.speed * seg.rate)));
-      const x = await cached(hash(['openai1', voice, seg.text, instructions, speed, seg.take ?? 0]), 'wav', async (out) => {
+      const p = this.params(seg, ctx);
+      const x = await cached(this.segmentKey(seg, ctx), 'wav', async (out) => {
         const res = await fetch('https://api.openai.com/v1/audio/speech', {
           method: 'POST',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice, input: seg.text, instructions, response_format: 'wav', speed }),
+          body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice: p.voice, input: p.input, instructions: p.instructions, response_format: 'wav', speed: p.speed }),
         });
+        if (res.status === 401) throw new Error('OpenAI rechazó la clave (HTTP 401): revisa OPENAI_API_KEY.');
+        if (res.status === 429) throw new Error('OpenAI TTS: sin saldo o límite de peticiones (HTTP 429). Revisa tu cuenta.');
         if (!res.ok) throw new Error(`OpenAI TTS: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
         fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
       });
+      ctx.onUsage?.({ provider: this.name, voice: ctx.voice, chars: p.input.length, credits: null });
       parts.push(x);
     }
     return { parts, pausesIncluded: false };
@@ -499,9 +600,20 @@ export function concatAll(parts: Float32Array[]): Float32Array {
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Recorta silencio en los extremos de un trozo (−45 dBFS, 25 ms de margen). */
+export function trimQuiet(x: Float32Array): Float32Array {
+  const thr = 10 ** (-45 / 20);
+  let a = 0;
+  while (a < x.length && Math.abs(x[a]!) < thr) a++;
+  let b = x.length - 1;
+  while (b > a && Math.abs(x[b]!) < thr) b--;
+  const pad = Math.round(0.025 * FS);
+  return x.slice(Math.max(0, a - pad), Math.min(x.length, b + pad));
+}
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function allProviders(): NarrationProvider[] {
-  return [new PiperProvider(), new ChatterboxProvider(), new AzureProvider(), new OpenAIProvider(), new SayProvider()];
+  return [new ElevenLabsProvider(), new PiperProvider(), new ChatterboxProvider(), new AzureProvider(), new OpenAIProvider(), new SayProvider()];
 }

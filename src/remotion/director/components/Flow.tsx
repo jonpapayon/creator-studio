@@ -17,7 +17,7 @@ export const Flow: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ scene, lan
   const v = scene.visual;
   const outline = style.surface.kind === 'outline';
   const plan = sceneCues(scene, words, fps, durationInFrames);
-  const band = headlineBand(scene.onScreenText, u, vertical);
+  const band = headlineBand(scene.onScreenText, u, vertical, layout.hs);
   const area = { x: content.x, y: content.y + band.height + 30 * u, w: content.w, h: content.y + content.h - (content.y + band.height + 30 * u) };
   const c = { x: area.x + area.w / 2, y: area.y + area.h / 2 };
   const n = v.items.length;
