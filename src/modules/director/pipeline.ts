@@ -239,7 +239,7 @@ export async function prepareTimeline(o: {
       a.sceneId,
       a.kind === 'video'
         ? { file: a.file, credit: screenCredit(a.credit), width: a.width, height: a.height, video: { durationSec: a.durationSec ?? 0 } }
-        : { file: a.file, credit: screenCredit(a.credit), ...(imageSize(path.join(p.dir, a.file)) ?? {}) },
+        : { file: a.file, credit: screenCredit(a.credit), ...(a.credit.kind === 'document' ? { label: 'Documento' } : {}), ...(imageSize(path.join(p.dir, a.file)) ?? {}) },
     ]),
   );
 

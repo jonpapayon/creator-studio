@@ -80,9 +80,9 @@ const FramedPhoto: React.FC<{ text: string; emphasis: string | null; image: Imag
           </>
         )}
         {kind === 'hard' ? (
-          <div style={{ position: 'absolute', left: 0, bottom: 0, padding: `${6 * u}px ${12 * u}px`, backgroundColor: p.ink, ...labelType(style, 20 * u), color: p.background }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
+          <div style={{ position: 'absolute', left: 0, bottom: 0, padding: `${6 * u}px ${12 * u}px`, backgroundColor: p.ink, ...labelType(style, 20 * u), color: p.background }}>{image.label ?? (image.video ? 'Video' : 'Foto')}: {image.credit}</div>
         ) : (
-          <div style={{ position: 'absolute', right: 18 * u, bottom: 14 * u, ...labelType(style, 20 * u), color: '#fff', textShadow: '0 1px 4px rgba(0,0,0,0.6)', opacity: 0.85 }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
+          <div style={{ position: 'absolute', right: 18 * u, bottom: 14 * u, ...labelType(style, 20 * u), color: '#fff', textShadow: '0 1px 4px rgba(0,0,0,0.6)', opacity: 0.85 }}>{image.label ?? (image.video ? 'Video' : 'Foto')}: {image.credit}</div>
         )}
       </div>
       <div style={headStyle}>
@@ -159,7 +159,7 @@ const BleedPhoto: React.FC<{ text: string; emphasis: string | null; image: Image
         </div>
       </div>
       {/* Crédito arriba a la izquierda (desplazado del punto de acento del fondo): arriba a la derecha vive el motivo */}
-      <div style={{ position: 'absolute', left: content.x + 40 * u, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
+      <div style={{ position: 'absolute', left: content.x + 40 * u, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>{image.label ?? (image.video ? 'Video' : 'Foto')}: {image.credit}</div>
     </>
   );
 };

@@ -6,7 +6,7 @@ import { PATHS } from '../../shared/paths';
 import type { TimedWord } from '../../shared/storyboard';
 import { energyProfile } from '../analysis/silence';
 import { writeWav } from '../audio/wav';
-import { assertWhisperReady, runWhisper } from '../transcription/whisper';
+import { assertWhisperReady, runWhisper, type WhisperRaw } from '../transcription/whisper';
 import { buildTranscript } from '../transcription/words';
 
 /**
@@ -40,6 +40,9 @@ export async function syncWords(params: {
     // Con el guion como pista whisper suele afinar, pero a veces alucina (p. ej. «No.»): si no alinea, se reintenta sin pista
     for (const prompt of [narration, '']) {
       const raw = await runWhisper({ wav: wav16, outBase: path.join(dir, `${key}.whisper`), model, language: params.language, prompt });
+      // Con pista, whisper a veces devuelve tiempos imposibles (un segmento de 30 s en un clip de 4 s): el texto sale
+      // bien pero los tiempos se desplazan y los subtítulos llegan tarde. Ese intento se descarta.
+      if (whisperOverruns(raw, dur)) continue;
       const t = buildTranscript(raw, model, dur, energyProfile(x16, 16000, -35));
       const retimed = retimeToText(narration, t.segments.flatMap((s) => s.words));
       if (retimed) {
@@ -55,6 +58,12 @@ export async function syncWords(params: {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(cacheFile, JSON.stringify(result));
   return result;
+}
+
+/** true si algún segmento o palabra de whisper termina después del final del clip (tiempos no fiables). */
+export function whisperOverruns(raw: WhisperRaw, durSec: number, slackSec = 0.3): boolean {
+  const limit = (durSec + slackSec) * 1000;
+  return raw.transcription.some((seg) => seg.offsets.to > limit || seg.tokens.some((t) => !t.text.startsWith('[_') && t.offsets.to > limit));
 }
 
 const normChars = (s: string) =>

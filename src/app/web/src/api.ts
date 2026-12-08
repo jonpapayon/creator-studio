@@ -43,7 +43,7 @@ export interface ProjectListItem {
 export interface Credit {
   provider: string;
   assetId: string;
-  kind: 'video' | 'photo' | 'music';
+  kind: 'video' | 'photo' | 'music' | 'document';
   author: string;
   authorUrl?: string;
   sourceUrl: string;

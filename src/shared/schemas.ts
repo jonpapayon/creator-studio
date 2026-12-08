@@ -136,7 +136,7 @@ export type SourceFile = z.infer<typeof SourceFileSchema>;
 export const CreditSchema = z.object({
   provider: z.string(),
   assetId: z.string(),
-  kind: z.enum(['video', 'photo', 'music']),
+  kind: z.enum(['video', 'photo', 'music', 'document']),
   author: z.string(),
   authorUrl: z.string().optional(),
   sourceUrl: z.string(),

@@ -540,7 +540,7 @@ export interface TimedScene {
   overlapOut: number;
   /** Ruta relativa (servidor local) de la imagen asignada, si hay. */
   /** `width`/`height` en px (si se conocen) permiten elegir sangre completa solo cuando la foto tiene resolución suficiente. */
-  image: { file: string; credit: string; width?: number; height?: number; video?: { durationSec: number } } | null;
+  image: { file: string; credit: string; width?: number; height?: number; video?: { durationSec: number }; /** Rótulo del crédito («Documento»); por defecto Foto/Video. */ label?: string } | null;
   /** Datos abiertos de la escena (line-chart, map…), con su fuente y licencia. */
   data?: SceneData | null;
 }

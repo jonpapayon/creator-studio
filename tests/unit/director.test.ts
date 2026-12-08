@@ -3,7 +3,7 @@ import { countWords, wordBudget } from '../../src/modules/director/creative/budg
 import { OfflineCreative } from '../../src/modules/director/creative/offline';
 import { toStoryboard } from '../../src/modules/director/creative/storyboard';
 import { synthSfx } from '../../src/modules/director/sfx';
-import { proportionalWords, retimeToText } from '../../src/modules/director/subtitles';
+import { proportionalWords, retimeToText, whisperOverruns } from '../../src/modules/director/subtitles';
 import { buildTimeline } from '../../src/modules/director/timeline';
 import { trimSilence } from '../../src/modules/director/voice';
 import { directorPaths, shortTitle } from '../../src/modules/director/store';
@@ -110,6 +110,12 @@ describe('Sincronización', () => {
     expect(w[0]!.start).toBe(0);
     expect(w[2]!.end).toBeCloseTo(1.2, 1);
     for (let i = 1; i < w.length; i++) expect(w[i]!.start).toBeGreaterThanOrEqual(w[i - 1]!.start);
+  });
+  it('whisperOverruns descarta tiempos que pasan del final del clip', () => {
+    const seg = (to: number, tokTo: number) => ({ result: { language: 'es' }, transcription: [{ offsets: { from: 0, to }, text: ' No mañana.', tokens: [{ text: '[_BEG_]', offsets: { from: 0, to: 0 }, p: 1 }, { text: ' No', offsets: { from: 140, to: tokTo }, p: 0.9 }] }] });
+    expect(whisperOverruns(seg(30000, 1430), 3.88)).toBe(true);
+    expect(whisperOverruns(seg(3800, 5000), 3.88)).toBe(true);
+    expect(whisperOverruns(seg(3880, 3700), 3.88)).toBe(false);
   });
   it('retimeToText devuelve null si lo oído no se parece', () => {
     expect(retimeToText('Una frase bastante larga de narración', [{ text: 'no', start: 0, end: 1 }])).toBeNull();
