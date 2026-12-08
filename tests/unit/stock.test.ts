@@ -251,3 +251,85 @@ describe('Selección inteligente de recursos (fases 1–3)', () => {
     expect(assignDiverse([{ sceneId: 's1', candidates: [logo, weak] }]).size).toBe(0);
   });
 });
+
+describe('Fuentes abiertas: Openverse y NASA (fase D)', () => {
+  const ov = (over: Record<string, unknown> = {}) => ({
+    id: 'abc-123', title: 'Old cash register', foreign_landing_url: 'https://www.flickr.com/photos/x/1', url: 'https://live.staticflickr.com/1_b.jpg',
+    creator: 'Ana', creator_url: 'https://flickr.com/x', license: 'by', license_version: '2.0', license_url: 'https://creativecommons.org/licenses/by/2.0/',
+    provider: 'flickr', source: 'flickr', filetype: 'jpg', mature: false, width: 1024, height: 683, thumbnail: 'https://api.openverse.org/v1/images/abc-123/thumb/',
+    attribution: '"Old cash register" by Ana is licensed under CC BY 2.0.',
+    tags: [{ name: 'Shop', accuracy: null }, { name: 'register', accuracy: null }, { name: 'banana', accuracy: 0.4 }],
+    ...over,
+  });
+
+  it('Openverse: solo CC BY / CC0 / PDM, atribución completa y etiquetas fiables', async () => {
+    const { mapOpenverseImage } = await import('../../src/modules/stock/openverse');
+    const a = mapOpenverseImage(ov())!;
+    expect(a.provider).toBe('openverse');
+    expect(a.license).toBe('CC BY 2.0 — https://creativecommons.org/licenses/by/2.0/');
+    expect(a.attribution).toContain('CC BY 2.0');
+    expect(a.tags).toEqual(['shop', 'register']);
+    expect(a.description).toContain('Old cash register');
+    expect(mapOpenverseImage(ov({ license: 'by-sa' }))).toBeNull();
+    expect(mapOpenverseImage(ov({ license: 'by-nc' }))).toBeNull();
+    expect(mapOpenverseImage(ov({ mature: true }))).toBeNull();
+    expect(mapOpenverseImage(ov({ filetype: 'gif' }))).toBeNull();
+    expect(mapOpenverseImage(ov({ title: 'Vice President Pence Meets with Small Business Owners' }))).toBeNull();
+    expect(mapOpenverseImage(ov({ tags: [{ name: 'lingerie', accuracy: null }] }))).toBeNull();
+  });
+
+  it('Openverse: búsqueda compacta (exige todos los términos)', async () => {
+    const { compactQuery } = await import('../../src/modules/stock/openverse');
+    expect(compactQuery('customer shopping bags paying cashier')).toBe('customer shopping bags');
+    expect(compactQuery('small business owner talking to customer counter')).toBe('business owner customer');
+  });
+
+  it('Openverse: reintenta una vez ante 504 y filtra por resolución', async () => {
+    const { OpenverseProvider } = await import('../../src/modules/stock/openverse');
+    let calls = 0;
+    const f = (async () => {
+      calls++;
+      if (calls === 1) return new Response('error code: 504', { status: 504 });
+      return new Response(JSON.stringify({ results: [ov(), ov({ id: 'small', width: 640 })] }), { status: 200 });
+    }) as typeof fetch;
+    const r = await new OpenverseProvider(f, 1).searchPhotos(`retry-test-${Date.now()}`, { orientation: 'landscape', perPage: 20 });
+    expect(calls).toBe(2);
+    expect(r.map((a) => a.id)).toEqual(['abc-123']);
+  });
+
+  it('NASA: archivo «large», sin material de terceros y crédito NASA', async () => {
+    const { mapNasaItem, NASA_TOPICS } = await import('../../src/modules/stock/nasa');
+    const item = (desc: string) => ({
+      data: [{ nasa_id: 'iss071e1', title: 'iss071e1', description: desc, keywords: ['Earth', 'City lights'], center: 'JSC', media_type: 'image' }],
+      links: [
+        { href: 'https://images-assets.nasa.gov/image/iss071e1/iss071e1~thumb.jpg', rel: 'preview', render: 'image', width: 640, height: 426 },
+        { href: 'https://images-assets.nasa.gov/image/iss071e1/iss071e1~large.jpg', rel: 'alternate', render: 'image', width: 1920, height: 1280 },
+        { href: 'https://images-assets.nasa.gov/image/iss071e1/iss071e1~orig.jpg', rel: 'canonical', render: 'image', width: 8256, height: 5504 },
+      ],
+    });
+    const a = mapNasaItem(item('City lights of Mexico at night seen from the space station.'))!;
+    expect(a.files.map((f) => f.width)).toEqual([1920]);
+    expect(a.author).toBe('NASA JSC');
+    expect(a.preview).toContain('~thumb');
+    expect(a.description).toContain('City lights of Mexico');
+    expect(mapNasaItem(item('Photo © Getty Images'))).toBeNull();
+    expect(NASA_TOPICS.test('city lights from space')).toBe(true);
+    expect(NASA_TOPICS.test('cash register small shop')).toBe(false);
+  });
+
+  it('crédito: igual que antes para Pixabay; con CC BY añade la licencia y creditos.txt usa la atribución', async () => {
+    const { screenCredit } = await import('../../src/modules/director/assets');
+    const { creditsText } = await import('../../src/modules/export/export');
+    expect(screenCredit({ author: 'Ana', provider: 'pixabay', license: 'Pixabay Content License' })).toBe('Ana / pixabay');
+    const c = { provider: 'openverse', assetId: 'abc', kind: 'photo' as const, author: 'Ana', sourceUrl: 'https://flickr.com/1', license: 'CC BY 2.0 — https://creativecommons.org/licenses/by/2.0/', attribution: '"Old cash register" by Ana is licensed under CC BY 2.0.' };
+    expect(screenCredit(c)).toBe('Ana · CC BY 2.0 / openverse');
+    expect(creditsText('X', [c])).toContain('"Old cash register" by Ana is licensed under CC BY 2.0. Fuente: https://flickr.com/1');
+  });
+
+  it('DIRECTOR_STOCK_EXTRA elige las fuentes abiertas', async () => {
+    const { extraStockProviders } = await import('../../src/modules/stock/factory');
+    expect(extraStockProviders(undefined).map((p) => p.name)).toEqual(['openverse', 'nasa']);
+    expect(extraStockProviders('nasa').map((p) => p.name)).toEqual(['nasa']);
+    expect(extraStockProviders('none')).toEqual([]);
+  });
+});

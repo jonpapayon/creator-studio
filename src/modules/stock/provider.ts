@@ -25,6 +25,10 @@ export interface StockAsset {
   pageUrl: string;
   files: StockFile[];
   license: string;
+  /** Atribución completa exigida por la licencia (CC BY): título, autor, fuente y licencia. */
+  attribution?: string;
+  /** Colección de origen dentro de un agregador (Openverse: flickr, wikimedia…). */
+  origin?: string;
   /** Miniatura pequeña del proveedor (solo para evaluar y mostrar resultados, nunca para el render). */
   preview?: string;
   /** Etiquetas del proveedor, en orden (la primera suele ser el tema principal). */

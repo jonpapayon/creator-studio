@@ -48,6 +48,7 @@ export interface Credit {
   authorUrl?: string;
   sourceUrl: string;
   license: string;
+  attribution?: string;
 }
 
 export interface ProjectDetail extends ProjectListItem {

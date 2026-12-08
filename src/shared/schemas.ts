@@ -141,6 +141,8 @@ export const CreditSchema = z.object({
   authorUrl: z.string().optional(),
   sourceUrl: z.string(),
   license: z.string(),
+  /** Atribución completa cuando la licencia la exige (CC BY). */
+  attribution: z.string().optional(),
 });
 export type Credit = z.infer<typeof CreditSchema>;
 

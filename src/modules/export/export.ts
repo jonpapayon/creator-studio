@@ -30,7 +30,8 @@ export function creditsText(projectName: string, credits: Credit[]): string {
   if (stock.length) {
     for (const prov of [...new Set(stock.map((c) => c.provider))]) {
       lines.push(`Recursos visuales (${PROVIDER_LABEL[prov] ?? prov} — ${PROVIDER_HOME[prov] ?? ''}):`);
-      for (const c of stock.filter((x) => x.provider === prov)) lines.push(`- ${c.kind === 'video' ? 'Video' : 'Foto'} por ${c.author} vía ${PROVIDER_LABEL[prov] ?? prov}${c.authorUrl ? ` (${c.authorUrl})` : ''}: ${c.sourceUrl}  [${c.license}]`);
+      for (const c of stock.filter((x) => x.provider === prov))
+        lines.push(c.attribution ? `- ${c.attribution} Fuente: ${c.sourceUrl}` : `- ${c.kind === 'video' ? 'Video' : 'Foto'} por ${c.author} vía ${PROVIDER_LABEL[prov] ?? prov}${c.authorUrl ? ` (${c.authorUrl})` : ''}: ${c.sourceUrl}  [${c.license}]`);
     }
     lines.push('');
   }

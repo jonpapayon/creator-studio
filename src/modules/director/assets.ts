@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -5,10 +6,12 @@ import type { Credit } from '../../shared/schemas';
 import type { Scene, Storyboard, VideoFormat } from '../../shared/storyboard';
 import { getDb } from '../database/db';
 import { download, recordUsage } from '../stock/engine';
-import { createStockProvider, PROVIDER_LABEL } from '../stock/factory';
+import { createStockProvider, extraStockProviders, PROVIDER_LABEL } from '../stock/factory';
+import { NASA_TOPICS } from '../stock/nasa';
+import type { StockProvider } from '../stock/provider';
 import type { StockAsset } from '../stock/provider';
 import { StockUnavailableError } from '../stock/provider';
-import { assignDiverse, type Candidate, type Judgement, type ScoreParts, type Scored, scoreCandidate } from '../stock/ranking';
+import { assignDiverse, type Candidate, type Judgement, MIN_SCORE, type ScoreParts, type Scored, scoreCandidate } from '../stock/ranking';
 import { termMatches } from '../stock/relevance';
 import { visualSignals } from '../stock/visual-signals';
 import { ClaudeLLM, type CreativeLLM, hasAnthropicCredentials } from './llm';
@@ -173,6 +176,8 @@ export async function resolveAssets(params: {
   refresh?: string[];
   /** Elección manual por escena (id del recurso entre sus candidatos): se usa y queda fijada. */
   pins?: Record<string, string>;
+  /** Fuentes abiertas adicionales (por defecto DIRECTOR_STOCK_EXTRA → Openverse y NASA). */
+  extras?: StockProvider[];
 }): Promise<SceneAsset[]> {
   const info = params.info ?? (() => {});
   const all = scenesNeedingAssets(params.scenes);
@@ -184,9 +189,14 @@ export async function resolveAssets(params: {
   });
   if (!wanted.length) return reused;
   const provider = createStockProvider();
+  const extras = params.extras ?? extraStockProviders();
+  const label = (p: StockProvider) => PROVIDER_LABEL[p.name] ?? p.name;
   if (!provider.available) {
-    params.warn(`Sin clave de ${PROVIDER_LABEL[provider.name] ?? provider.name}: las escenas con foto se componen sin imagen.`);
-    return reused;
+    if (!extras.length) {
+      params.warn(`Sin clave de ${label(provider)}: las escenas con foto se componen sin imagen.`);
+      return reused;
+    }
+    params.warn(`Sin clave de ${label(provider)}: se busca solo en ${extras.map(label).join(' y ')}.`);
   }
   const llm = params.llm === undefined ? defaultLLM() : params.llm;
   const vision = (params.vision ?? process.env.DIRECTOR_ASSET_VISION?.trim() !== 'off') && !!llm;
@@ -202,40 +212,52 @@ export async function resolveAssets(params: {
   } else {
     params.warn('Sin IA para la dirección visual: se busca solo con la consulta del storyboard y se elige por etiquetas, sin revisión visual.');
   }
+  if (!vision && extras.some((x) => x.name === 'openverse')) info('Openverse se omite: solo se usa con revisión visual activa (no está curado).');
   for (const b of briefs.values()) if (b.need === 'motion') info(`${b.sceneId}: la dirección visual pide movimiento; de momento el Director usa foto fija.`);
 
   // 2 · Búsqueda y filtro de pertinencia
   const pool = new Map<string, Candidate[]>();
-  let offline = false;
+  // Un proveedor que falla por cuota, clave o caída deja de consultarse en esta ejecución (avisado una vez)
+  const offline = new Set<string>(provider.available ? [] : [provider.name]);
   for (const scene of wanted) {
     const brief = briefs.get(scene.id);
     const fams = brief ? [brief.approach, ...QUERY_FAMILIES.filter((f) => f !== brief.approach)] : [];
     const queries: Array<{ family: Candidate['family']; q: string }> = [{ family: 'base', q: scene.visual.assetQuery! }];
     for (const f of fams) for (const q of brief!.queries[f]) if (!queries.some((x) => x.q === q)) queries.push({ family: f, q });
     const merged = new Map<string, Candidate>();
-    for (const { family, q } of queries.slice(0, 6)) {
-      if (offline) break;
+    // Fuentes abiertas: solo con las dos primeras búsquedas (base y familia principal), por ritmo y cuota anónima;
+    // la NASA solo si el tema es suyo (espacio, Tierra desde arriba, clima, ciencia, aviación)
+    const topicText = `${scene.visual.assetQuery} ${brief?.see ?? ''} ${queries.map((x) => x.q).join(' ')}`;
+    const sources = [provider, ...extras.filter((x) => (x.name !== 'nasa' || NASA_TOPICS.test(topicText) || brief?.category === 'science') && (x.name !== 'openverse' || vision))];
+    for (const [n, { family, q }] of queries.slice(0, 6).entries()) {
       const terms = q.toLowerCase().split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
-      try {
-        const results = (await provider.searchPhotos(q, { orientation: 'landscape', perPage: 20 })).filter((a) => !brief?.avoid.length || !termMatches(a.description, brief.avoid).length);
+      // Las fuentes se consultan en paralelo (Openverse tarda varios segundos por búsqueda)
+      const active = sources.filter((src) => !offline.has(src.name) && (src === provider || n <= 1));
+      const settled = await Promise.allSettled(active.map((src) => src.searchPhotos(q, { orientation: 'landscape', perPage: 20 })));
+      settled.forEach((r, i) => {
+        const src = active[i]!;
+        if (r.status === 'rejected') {
+          const e = r.reason as Error;
+          if (e instanceof StockUnavailableError || src !== provider) {
+            offline.add(src.name);
+            params.warn(`${label(src)} no disponible (${e.message.slice(0, 120)})${src === provider ? '' : '; se sigue sin esta fuente'}.`);
+          } else params.warn(`Búsqueda de foto fallida para "${q}" (${scene.id}): ${e.message}`);
+          return;
+        }
+        const results = r.value.filter((a) => !brief?.avoid.length || !termMatches(a.description, brief.avoid).length);
         for (const { a, score } of rankRelevant(results, terms)) {
           const k = `${a.provider}:${a.id}`;
           const prev = merged.get(k);
           const coverage = terms.length ? termMatches(a.description, terms).length / terms.length : 0;
           if (!prev || coverage > (prev.coverage ?? 0) || (coverage === prev.coverage && score > prev.tagScore)) merged.set(k, { asset: a, family, query: q, tagScore: score, coverage });
         }
-      } catch (e) {
-        if (e instanceof StockUnavailableError) {
-          offline = true;
-          params.warn(`${PROVIDER_LABEL[provider.name] ?? provider.name}: ${e.message}`);
-        } else params.warn(`Búsqueda de foto fallida para "${q}" (${scene.id}): ${(e as Error).message}`);
-      }
+      });
     }
-    // Lista corta: pertinencia por etiquetas + algo de popularidad, con resolución suficiente para la tarjeta
-    const short = [...merged.values()]
-      .filter((c) => c.asset.files.some((f) => f.width >= 900))
-      .sort((x, y) => (y.coverage ?? 0) - (x.coverage ?? 0) || y.tagScore - x.tagScore || (y.asset.popularity?.downloads ?? 0) - (x.asset.popularity?.downloads ?? 0))
-      .slice(0, 8);
+    // Lista corta: pertinencia por etiquetas + algo de popularidad, con resolución suficiente para la tarjeta.
+    // Hasta 8 del proveedor principal y 3 de las fuentes abiertas, para que compitan sin desplazarlo.
+    const rank = (x: Candidate, y: Candidate) => (y.coverage ?? 0) - (x.coverage ?? 0) || y.tagScore - x.tagScore || (y.asset.popularity?.downloads ?? 0) - (x.asset.popularity?.downloads ?? 0);
+    const ok = [...merged.values()].filter((c) => c.asset.files.some((f) => f.width >= 900));
+    const short = [...ok.filter((c) => c.asset.provider === provider.name).sort(rank).slice(0, 8), ...ok.filter((c) => c.asset.provider !== provider.name && (c.coverage ?? 0) > 0).sort(rank).slice(0, 3)];
     pool.set(scene.id, short);
   }
 
@@ -279,6 +301,15 @@ export async function resolveAssets(params: {
     }
   }
 
+  // Openverse no está curado: sin una revisión visual que lo haya visto, sus candidatos no compiten
+  let droppedOpen = 0;
+  for (const [id, list] of pool) {
+    const keep = list.filter((c) => c.asset.provider !== 'openverse' || c.judge);
+    droppedOpen += list.length - keep.length;
+    pool.set(id, keep);
+  }
+  if (droppedOpen) params.warn(`${droppedOpen} fotos de Openverse descartadas: no pasaron la revisión visual (Openverse no está curado y podría traer personas reconocibles o contenido inapropiado).`);
+
   // 4 · Puntuación y asignación con variedad
   const scored = [...pool.entries()].map(([sceneId, list]) => {
     const s = wanted.find((x) => x.id === sceneId)!;
@@ -305,23 +336,50 @@ export async function resolveAssets(params: {
   for (const { sceneId, candidates } of scored) {
     const scene = wanted.find((x) => x.id === sceneId)!;
     const brief = briefs.get(sceneId);
-    const chosen = picks.get(sceneId);
+    let chosen = picks.get(sceneId);
     if (!chosen) {
       params.warn(`Sin foto que cumpla para ${sceneId} («${brief?.see ?? scene.visual.assetQuery}»); se compone sin imagen.`);
       continue;
     }
-    const pick: Scored = chosen.pick;
-    const file = [...pick.asset.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0]!;
+    // Descarga con alternativa: si el archivo ya no existe en origen (enlaces de Flickr, etc.), el siguiente candidato válido
+    const keyOf = (c: Scored) => `${c.asset.provider}:${c.asset.id}`;
+    const taken = new Set([...picks.values()].map((v) => keyOf(v.pick)));
+    const first = chosen.pick;
+    const tries = [first, ...candidates.filter((c) => c !== first && c.score >= MIN_SCORE && !c.judge?.reject && !taken.has(keyOf(c)))].slice(0, 3);
+    let pick: Scored | null = null;
+    let rel = '';
+    let lastError = '';
+    for (const t of tries) {
+      const file = [...t.asset.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0];
+      if (!file) continue;
+      const ext = path.extname(new URL(file.url).pathname).toLowerCase() || '.jpg';
+      const r = path.join('assets', `${t.asset.provider}-${t.asset.id}${ext}`);
+      const abs = path.join(params.projectDir, r);
+      try {
+        if (!fs.existsSync(abs)) {
+          await download(file.url, abs);
+          shrinkLarge(abs);
+        }
+        pick = t;
+        rel = r;
+        break;
+      } catch (e) {
+        lastError = (e as Error).message;
+        fs.rmSync(abs, { force: true });
+        if (t === first && tries.length > 1) info(`${sceneId}: no se pudo descargar ${t.asset.provider} ${t.asset.id} (${lastError}); se prueba el siguiente candidato.`);
+      }
+    }
+    if (!pick) {
+      params.warn(`No se pudo descargar la foto de ${sceneId}: ${lastError || 'sin archivo utilizable'}`);
+      continue;
+    }
+    if (pick !== first) chosen = { pick, adjusted: pick.score, note: 'alternativa: la elegida no se pudo descargar' };
     try {
-      const ext = path.extname(new URL(file.url).pathname) || '.jpg';
-      const rel = path.join('assets', `${pick.asset.provider}-${pick.asset.id}${ext}`);
-      const abs = path.join(params.projectDir, rel);
-      if (!fs.existsSync(abs)) await download(file.url, abs);
       out.push({
         sceneId,
         query: scene.visual.assetQuery!,
         file: rel,
-        credit: { provider: pick.asset.provider, assetId: pick.asset.id, kind: 'photo', author: pick.asset.author, authorUrl: pick.asset.authorUrl, sourceUrl: pick.asset.pageUrl, license: pick.asset.license },
+        credit: { provider: pick.asset.provider, assetId: pick.asset.id, kind: 'photo', author: pick.asset.author, authorUrl: pick.asset.authorUrl, sourceUrl: pick.asset.pageUrl, license: pick.asset.license, ...(pick.asset.attribution ? { attribution: pick.asset.attribution } : {}) },
         score: Math.round(chosen.adjusted * 100) / 100,
         why: pick.why + (chosen.note ? ` · ${chosen.note}` : ''),
         brief: brief ? { see: brief.see, need: brief.need, approach: brief.approach } : undefined,
@@ -349,4 +407,26 @@ export async function resolveAssets(params: {
   }
   if (out.length) recordUsage(params.projectId, out.map((o) => ({ provider: o.credit.provider, assetId: o.credit.assetId, concept: o.sceneId })));
   return [...reused, ...out];
+}
+
+/**
+ * Los originales de Openverse y NASA pueden medir 6000–8000 px y decenas de MB: se reducen a 2560 px de lado mayor
+ * con sips (macOS) para no cargar Chromium durante el render. Sin sips (otro sistema) se deja el archivo tal cual.
+ */
+function shrinkLarge(file: string, max = 2560): void {
+  const size = imageSize(file);
+  // Un enlace caído suele devolver una página HTML: no es una foto
+  if (!size) throw new Error('el archivo descargado no es una imagen JPEG/PNG legible');
+  if (Math.max(size.width, size.height) <= max || process.platform !== 'darwin') return;
+  const r = spawnSync('sips', ['-Z', String(max), file], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`sips no pudo reducir la imagen: ${r.stderr.trim().slice(0, 120)}`);
+}
+
+/**
+ * Crédito en pantalla. Sin cambios para Pixabay/Pexels («autor / proveedor»); con licencias que exigen
+ * atribución (CC BY vía Openverse) añade la licencia: «autor · CC BY 2.0 / openverse». El texto completo va en creditos.txt.
+ */
+export function screenCredit(c: { author: string; provider: string; license: string; attribution?: string }): string {
+  if (!c.attribution) return `${c.author} / ${c.provider}`;
+  return `${c.author} · ${c.license.split(' — ')[0]} / ${c.provider}`;
 }

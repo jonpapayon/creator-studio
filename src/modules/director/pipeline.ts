@@ -8,7 +8,7 @@ import { writeWav } from '../audio/wav';
 import { creditsText } from '../export/export';
 import { readJson, slugify, writeJson } from '../projects/store';
 import { directorPaths } from './store';
-import { imageSize, resolveAssets, type SceneAsset } from './assets';
+import { imageSize, resolveAssets, screenCredit, type SceneAsset } from './assets';
 import { resolveSceneData } from '../data';
 import { LEAD_IN, SCENE_GAP, TAIL } from './creative/budget';
 import { LLMCreativeDirector, type CreativeBrief, type CreativeDirector } from './creative/director';
@@ -233,7 +233,7 @@ export async function prepareTimeline(o: {
   writeJson(p.assets, assets);
   // Datos abiertos (OWID, Banco Mundial): una vez por referencia, guardados en data.json
   const sceneData = await resolveSceneData({ projectDir: p.dir, scenes: storyboard.scenes, lang: request.language, warn });
-  const images = new Map(assets.map((a) => [a.sceneId, { file: a.file, credit: `${a.credit.author} / ${a.credit.provider}`, ...(imageSize(path.join(p.dir, a.file)) ?? {}) }]));
+  const images = new Map(assets.map((a) => [a.sceneId, { file: a.file, credit: screenCredit(a.credit), ...(imageSize(path.join(p.dir, a.file)) ?? {}) }]));
 
   // Línea de tiempo + pista de voz (con SFX)
   const built = buildTimeline({ request, storyboard, audio, images, data: sceneData });

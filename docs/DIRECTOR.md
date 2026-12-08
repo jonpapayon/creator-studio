@@ -239,6 +239,13 @@ Flujo completo para agentes en la skill `.claude/skills/video-director/`; criter
 5. **Puntuación** 0–10 (pertinencia, calidad, composición, encaje con el hueco) y **asignación** empezando por las escenas con menos candidatos buenos, con penalización por fotos casi iguales, mismo autor, mismo color y uso en otros proyectos. Por debajo de 4,5 la escena se compone sin foto.
 
 `assets.json` guarda por escena la puntuación, el motivo, el brief y las 6 mejores alternativas; `locked: true` (o `--pick`) fija una elección. Sin IA (o sin crédito en Anthropic) se avisa y se elige solo por etiquetas: funciona, pero no detecta logotipos ni fotos que no cuentan lo que dice la escena; revisa `qa/assets.html`.
+
+**Fuentes abiertas** (`src/modules/stock/openverse.ts`, `nasa.ts`), consultadas además de Pixabay, nunca en su lugar (`DIRECTOR_STOCK_EXTRA=openverse,nasa` por defecto; `none` las desactiva):
+- **Openverse** (sin clave; 100 peticiones/min y 1000/día anónimas): solo fotos CC BY, CC0 y dominio público. **No está curado** (fotos editoriales, políticos, contenido inapropiado aunque se pida `mature=false`): solo compite con la revisión visual de Claude activa; sin ella se omite y, si la revisión falla, sus candidatos se descartan con aviso. Además se filtran términos sensibles y la búsqueda se reduce a 3 sustantivos (Openverse exige que coincidan todos). Se excluyen BY-SA, NC y ND. Flickr llega en 1024 px: sirve para tarjetas y marcos, no para sangre completa en 9:16. La búsqueda da 504 intermitentes: un reintento y, si sigue fallando, se avisa y se sigue sin Openverse en esa ejecución.
+- **NASA** (sin clave, dominio público): solo cuando el tema es suyo (espacio, Tierra desde arriba, clima, aviación…). Se usa el archivo «large» (1920 px), se descartan registros con copyright de terceros y no se insinúa respaldo de la NASA.
+- Solo las dos primeras búsquedas de cada escena van a estas fuentes. Compiten en la misma puntuación con un máximo de 3 candidatos por escena. Los originales grandes se reducen a 2560 px con `sips`. Si un archivo ya no existe, se prueba el siguiente candidato válido.
+- **Atribución CC BY**: en pantalla «autor · CC BY 2.0 / openverse»; en `creditos.txt`, la atribución completa de Openverse (título, autor, licencia) con el enlace a la fuente.
+
 Pendiente (fase 4): video en el Director (tramo, recorte 9:16, velocidad) — la dirección visual ya marca qué escenas piden movimiento.
 
 ## Datos abiertos, tipografía e iconos
