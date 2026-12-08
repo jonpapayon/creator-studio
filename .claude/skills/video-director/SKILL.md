@@ -38,7 +38,7 @@ Una escena por frase o golpe. Cada escena lleva:
 - Movimiento real: `visual.media: 'video'` en 1–3 escenas con foto (photo-focus, collage, capa image) cuando el gesto cuenta la historia (manos trabajando, un mostrador lleno). Revisa el clip en `qa/assets.html` y en los fotogramas.
 - Capas: cajas en fracciones del área libre; `enter.word` = la palabra de la narración que las hace entrar.
 
-Construye el storyboard con un script en el scratchpad que ejecute `StoryboardSchema.parse` + `checkQuality` (`src/shared/quality.ts`) e itera hasta que no haya avisos. Para crear el proyecto: `createDirectorProject(request)` + escribir `storyboard.json`. Patrón de Web Wizards en los `request.json` anteriores: voz ElevenLabs Nacho, `voiceSpeed` 1,15, `tempo` 1, `musicMode: 'synth'`, `subtitles: false`.
+Construye el storyboard con un script en el scratchpad que ejecute `StoryboardSchema.parse` + `checkQuality` (`src/shared/quality.ts`) e itera hasta que no haya avisos. Para crear el proyecto: `createDirectorProject(request)` + escribir `storyboard.json`. Patrón de Web Wizards en los `request.json` anteriores: voz ElevenLabs Nacho, `voiceSpeed` 1,15, `tempo` 1, `musicMode: 'synth'`, `subtitles: false`; `sfxMode: 'auto'` si `library/sfx/index.json` existe (efectos reales importados con `npm run sfx:import`).
 
 ## 3 · Revisión antes de pagar
 

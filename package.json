@@ -20,6 +20,7 @@
     "qa:frames": "node --import tsx scripts/qa-frames.ts",
     "qa:studio": "node --import tsx scripts/qa-studio.ts",
     "director:assets": "node --import tsx scripts/director-assets.ts",
+    "sfx:import": "node --import tsx scripts/sfx-import.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts"

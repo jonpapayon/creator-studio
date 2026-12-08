@@ -22,6 +22,7 @@ Reglas técnicas del proyecto. La **dirección creativa** vive aparte, en `docs/
 - `npm run qa:frames -- <id>`: fotogramas de entrada/medio/salida por escena + hoja de revisión y comprobaciones automáticas.
 - `npm run qa:studio -- <id>`: abre Remotion Studio con la línea de tiempo real del proyecto.
 - `npm run director:assets -- <id> [--scenes s1,s2] [--refresh] [--pick s2=<id>] [--apply]`: elige las fotos de stock (dirección visual, revisión con Claude, variedad) sin renderizar; hoja en `qa/assets.html`. Sin `--apply` es solo vista previa.
+- `npm run sfx:import -- <carpeta> [--per-type 12] [--dry]`: importa efectos (paquete Sonniss GDC u otra carpeta) a `library/sfx` (fuera de Git); se oyen con `sfxMode: 'auto'` o `'library'` en el request.
 - `npm run studio`: Remotion Studio sin datos (composiciones vacías).
 
 ## Reglas que no se rompen

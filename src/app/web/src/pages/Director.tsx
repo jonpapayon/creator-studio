@@ -273,6 +273,14 @@ export function Director() {
                     <input type="range" min={-36} max={-6} step={1} value={form.sfxVolumeDb} onChange={(e) => set('sfxVolumeDb', Number(e.target.value))} />
                     <b>{form.sfxVolumeDb} dB</b>
                   </div>
+                  <div className="slider">
+                    <span className="muted">Origen</span>
+                    <select className="compact" value={form.sfxMode} onChange={(e) => set('sfxMode', e.target.value as VideoRequest['sfxMode'])}>
+                      <option value="auto" disabled={opts.sfxSamples === 0}>Biblioteca (library/sfx) y sintetizados para lo que falte</option>
+                      <option value="library" disabled={opts.sfxSamples === 0}>Solo biblioteca</option>
+                      <option value="synth">Sintetizados según el estilo</option>
+                    </select>
+                  </div>
                   <label className="toggle">
                     <input type="checkbox" checked={form.sfxCues} onChange={(e) => set('sfxCues', e.target.checked)} />
                     <span>

@@ -168,6 +168,7 @@ export interface VideoRequest {
   intensity: Intensity;
   music: boolean;
   musicMode: 'auto' | 'library' | 'synth';
+  sfxMode: 'synth' | 'auto' | 'library';
   sfx: boolean;
   sfxVolumeDb: number;
   sfxCues: boolean;
@@ -218,6 +219,7 @@ export interface DirectorOptions {
   ttsError: string | null;
   creative: { provider: 'claude' | 'offline'; model: string | null };
   musicTracks: number;
+  sfxSamples: number;
   stock: boolean;
   defaults: VideoRequest;
 }

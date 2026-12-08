@@ -21,6 +21,7 @@ import { extractNarration, verbatimScript } from './creative/verbatim';
 import { ClaudeLLM, hasAnthropicCredentials } from './llm';
 import { renderDirectorVideo } from './renderer';
 import { addAt, characterizeSfx, SFX_TRIM, sfxLead, synthSfx as rawSfx } from './sfx';
+import { libraryKinds, librarySample, type SfxKind } from './sfx-library';
 import { timelineStyle } from '../../shared/director-styles';
 import { layerEnterFrame, sceneCues } from '../../shared/cues';
 import { syncWords } from './subtitles';
@@ -252,29 +253,46 @@ export async function prepareTimeline(o: {
     const tl = built.timeline;
     // Carácter y nivel de los efectos según el estilo (analógico, glitch, suave…)
     const st = timelineStyle(tl);
-    const synthSfx = (t: Parameters<typeof rawSfx>[0], sr: number) => characterizeSfx(rawSfx(t, sr), st.sfx.character, sr);
+    // Muestra por aparición: de la biblioteca local (sfxMode auto/library, elegida por semilla) o sintetizada
+    const lib = request.sfxMode === 'synth' ? new Set<SfxKind>() : libraryKinds();
+    const missing = new Set<SfxKind>();
+    const synthSfx = (t: SfxKind, sr: number, seed: string): Float32Array | null => {
+      const sample = lib.has(t) ? librarySample(t, `${path.basename(p.dir)}:${seed}`) : null;
+      if (!sample) {
+        if (request.sfxMode !== 'synth') missing.add(t);
+        if (request.sfxMode === 'library') return null;
+      }
+      return characterizeSfx(sample ? new Float32Array(sample) : rawSfx(t, sr), st.sfx.character, sr);
+    };
+    const put = (clip: Float32Array | null, at: number, gain: number) => clip && addAt(track, clip, at, fs48, gain);
     const base = request.sfxVolumeDb + st.sfx.levelDb;
     for (const ts of tl.scenes) {
       const s = ts.scene;
       const startSec = ts.startFrame / tl.fps;
       // Efecto de entrada de la escena
       // Transiciones originales sin efecto propio: barrido suave automático
-      if (s.sfx === 'none' && request.sfxCues && ['iris', 'push', 'bars', 'flip', 'tear', 'film', 'glitch'].includes(s.transition)) addAt(track, synthSfx('whoosh', fs48), Math.max(0, startSec - 0.12), fs48, base - 5);
-      if (s.sfx !== 'none') addAt(track, synthSfx(s.sfx, fs48), Math.max(0, startSec + sfxLead(s.sfx) + (s.sfx === 'whoosh' || s.sfx === 'rise' || s.sfx === 'impact' ? 0 : 0.3)), fs48, base + SFX_TRIM[s.sfx]);
+      if (s.sfx === 'none' && request.sfxCues && ['iris', 'push', 'bars', 'flip', 'tear', 'film', 'glitch'].includes(s.transition)) put(synthSfx('whoosh', fs48, `${s.id}:transition`), Math.max(0, startSec - 0.12), base - 5);
+      if (s.sfx !== 'none') put(synthSfx(s.sfx, fs48, `${s.id}:enter`), Math.max(0, startSec + sfxLead(s.sfx) + (s.sfx === 'whoosh' || s.sfx === 'rise' || s.sfx === 'impact' ? 0 : 0.3)), base + SFX_TRIM[s.sfx]);
       // Efectos sincronizados con los elementos del componente (los mismos frames que la animación)
       if (request.sfxCues) {
         const words = tl.words.filter((w) => w.start >= startSec - 0.05 && w.start < startSec + ts.durationInFrames / tl.fps).map((w) => ({ text: w.text, start: w.start - startSec, end: w.end - startSec }));
         const plan = sceneCues(s, words, tl.fps, ts.durationInFrames);
         const cues = [...(plan.sfx ? plan.frames.map((f) => ({ frame: f, sfx: plan.sfx! })) : []), ...plan.extra.filter((x) => x.sfx).map((x) => ({ frame: x.frame, sfx: x.sfx! }))];
-        for (const c of cues) addAt(track, synthSfx(c.sfx, fs48), startSec + c.frame / tl.fps, fs48, base - 6 + SFX_TRIM[c.sfx]);
+        cues.forEach((c, k) => put(synthSfx(c.sfx, fs48, `${s.id}:cue:${k}`), startSec + c.frame / tl.fps, base - 6 + SFX_TRIM[c.sfx]));
         // Capas con efecto propio: suenan al entrar
         s.layers.forEach((l, k) => {
           if (l.sfx === 'none') return;
           const f = layerEnterFrame(l, k, words, tl.fps, ts.durationInFrames);
-          addAt(track, synthSfx(l.sfx, fs48), startSec + f / tl.fps, fs48, base - 6 + SFX_TRIM[l.sfx]);
+          put(synthSfx(l.sfx, fs48, `${s.id}:layer:${k}`), startSec + f / tl.fps, base - 6 + SFX_TRIM[l.sfx]);
         });
       }
     }
+    if (missing.size)
+      (request.sfxMode === 'library' ? warn : info)(
+        request.sfxMode === 'library'
+          ? `Efectos sin muestra en library/sfx (${[...missing].join(', ')}): no suenan (sfxMode = library). Importa con npm run sfx:import.`
+          : `Efectos sintetizados por falta de muestra en library/sfx: ${[...missing].join(', ')}.`,
+      );
   }
   fs.mkdirSync(path.dirname(p.voice), { recursive: true });
   writeWav(p.voice, { sampleRate: fs48, channels: [track] });

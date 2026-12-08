@@ -1,3 +1,4 @@
+import { loadSfxIndex } from '../../modules/director/sfx-library';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -108,8 +109,10 @@ export async function handleDirector(req: http.IncomingMessage, res: http.Server
       ttsError,
       creative: hasAnthropicCredentials() && process.env.DIRECTOR_LLM !== 'offline' ? { provider: 'claude', model: process.env.DIRECTOR_MODEL?.trim() || 'claude-opus-5-5' } : { provider: 'offline', model: null },
       musicTracks: loadMusicLibrary().tracks.filter((t) => !t.testOnly).length,
+      sfxSamples: loadSfxIndex()?.items.length ?? 0,
       stock: Boolean(ENV.stockProvider === 'pexels' ? ENV.pexelsApiKey : ENV.pixabayApiKey),
-      defaults: VideoRequestSchema.parse({ prompt: 'valores por defecto' }),
+      // Proyectos nuevos: con efectos importados, la biblioteca por defecto (los existentes conservan «synth»)
+      defaults: { ...VideoRequestSchema.parse({ prompt: 'valores por defecto' }), ...(loadSfxIndex()?.items.length ? { sfxMode: 'auto' as const } : {}) },
     });
   }
 

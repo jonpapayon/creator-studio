@@ -15,6 +15,9 @@ database/*
 library/music/*
 !library/music/.gitkeep
 !library/music/library.example.json
+# Efectos importados (Sonniss: no se pueden redistribuir)
+library/sfx/*
+!library/sfx/.gitkeep
 models/
 vendor/
 bin/

@@ -155,6 +155,11 @@ export const VideoRequestSchema = z.object({
    */
   musicMode: z.enum(['auto', 'library', 'synth']).default('auto'),
   sfx: z.boolean().default(true),
+  /**
+   * Origen de los efectos: synth = sintetizados (por defecto, como siempre) · auto = muestras de library/sfx
+   * (npm run sfx:import) y sintetizado para los tipos que falten · library = solo biblioteca.
+   */
+  sfxMode: z.enum(['synth', 'auto', 'library']).default('synth'),
   /** Volumen de los efectos respecto a la voz (dB). */
   sfxVolumeDb: z.number().min(-36).max(-6).default(-18),
   /** Efectos sincronizados con los elementos de cada componente (notificaciones, mensajes, pasos…). */
