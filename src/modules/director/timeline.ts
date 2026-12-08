@@ -2,6 +2,8 @@ import { resolveTransition } from '../../shared/director-styles';
 import { resolveStoryboardStyles } from './style-registry';
 import { FORMATS, type DirectorTimeline, type Storyboard, type TimedWord, type VideoRequest } from '../../shared/storyboard';
 import { LEAD_IN, SCENE_GAP, TAIL } from './creative/budget';
+import type { SceneData } from '../../shared/storyboard';
+import { applySceneData } from '../data';
 
 export const FPS = 30;
 const MIN_SCENE = 1.8;
@@ -37,6 +39,8 @@ export function buildTimeline(params: {
   storyboard: Storyboard;
   audio: SceneAudio[];
   images: Map<string, { file: string; credit: string }>;
+  /** Datos abiertos por escena (data.json); las escenas sin datos no cambian. */
+  data?: Map<string, SceneData>;
 }): BuiltTimeline {
   const { request, storyboard, audio } = params;
   const resolved = resolveStoryboardStyles(storyboard);
@@ -70,8 +74,10 @@ export function buildTimeline(params: {
     const startFrame = frame(bounds[i]![0]);
     const endFrame = frame(bounds[i]![1]);
     const next = scenes[i + 1];
+    const data = params.data?.get(s.id) ?? null;
     return {
-      scene: s,
+      scene: data ? applySceneData(s, data) : s,
+      ...(data ? { data } : {}),
       startFrame,
       durationInFrames: endFrame - startFrame,
       overlapOut: next && next.transition !== 'cut' ? styleOf(next.look).transitionFrames : 0,

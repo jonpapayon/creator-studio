@@ -69,5 +69,7 @@ export function evaluateAsset(
   const head = desc.split(/[\s,]+/).filter(Boolean).slice(0, 4).join(' ');
   if (termMatches(head, concept.terms).length) score += 2;
   score -= Math.min(3, opts.usedBefore * 1.5); // evita repetir constantemente los mismos recursos
+  // Señal de calidad del proveedor (descargas): desempata entre recursos igual de pertinentes
+  if (asset.popularity) score += Math.min(1.5, Math.log10(1 + asset.popularity.downloads) / 3);
   return { accepted: true, score, file, layout, reason: `coincide con: ${matches.join(', ')}` };
 }

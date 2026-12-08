@@ -143,6 +143,8 @@ Todos leen los tokens del estilo (no ramifican por nombre) y hacen aparecer sus 
 | `data-converge` | las mismas fuentes + `label` (núcleo) | caos → sistema conectado |
 | `query` | `items[0]` = pregunta, resto = filas; `label` = intro · bars · list · heatmap · segments | interfaz de consulta al negocio (cifras siempre ilustrativas y rotuladas) |
 | `statement-close` | texto = frase final, `label` = wordmark, sitio web opcional | cierre editorial a pantalla completa |
+| `line-chart` | `visual.data` (1–4 países) | evolución real de un indicador a lo largo de los años |
+| `map` | `visual.data` (1–6 países; agregados como rótulo) | el mismo dato en el mapa: los países se encienden cuando la voz los nombra |
 
 Además: fondo animado, cámara (push-in/drift), transiciones (cut, fade, slide-up, wipe, zoom), escenas **en negativo** (`inverted`: paleta oscura del estilo, también para los subtítulos) e iconos vectoriales propios (`src/remotion/director/icons.tsx`, sin logotipos de marcas). Los subtítulos van en una banda reservada que no se solapa con el contenido.
 
@@ -203,7 +205,7 @@ Si una escena trae una transición que el estilo no admite (por ejemplo, tras ca
 
 ## Artefactos
 
-`projects/director/<id>/`: `state.json` (estado y resultado), `request.json`, `brief.json`, `script.json`, `storyboard.json`, `voice.json` (velocidad ajustada), `assets.json` (foto por escena), `timeline.json`, `render/segments/` (caché de escenas renderizadas), `audio/`, `assets/`, `output/<titulo>.mp4|.srt`, `creditos.txt`, `report.json`, `director.log`.
+`projects/director/<id>/`: `state.json` (estado y resultado), `request.json`, `brief.json`, `script.json`, `storyboard.json`, `voice.json` (velocidad ajustada), `assets.json` (foto por escena), `data.json` (datos abiertos por escena, con fuente, licencia y fecha), `timeline.json`, `render/segments/` (caché de escenas renderizadas), `audio/`, `assets/`, `output/<titulo>.mp4|.srt`, `creditos.txt`, `report.json`, `director.log`.
 
 ## Audio
 
@@ -224,3 +226,29 @@ Flujo completo para agentes en la skill `.claude/skills/video-director/`; criter
   - `type` (solo `kinetic-title`): `giant` = palabra destacada a sangre revelada con la voz, resto como antetítulo; `stack` = una palabra por línea (componente `TypePoster`).
 - **Revisión visual**: `npm run qa:frames -- <id> [--scenes s1,s4] [--no-checks] [--free-voice]` prepara la línea de tiempo (voz en caché si la narración no cambió; si cambió y la voz es de pago, voz local gratuita con tiempos aproximados; **nunca genera voz de pago**), renderiza 3 fotogramas por escena y mide por píxeles **choques fondo/contenido** (render del fondo y del contenido por separado, `qaLayer` en `DirectorMain`) y **desbordes** del área segura. Salida en `projects/director/<id>/qa/` (`index.html`, `qa.json`, `timeline.json`). `npm run qa:studio -- <id>` abre Remotion Studio con esa línea de tiempo (`--props`) y sirve la carpeta del proyecto.
 - **Componentes sin texto inventado**: las tarjetas de chat de `data-scatter`/`data-converge` muestran burbujas sin frases y el contador «FUENTES/CONECTADAS» pasó a puntos; las notificaciones largas pasan a dos líneas en vez de cortarse.
+
+
+## Selección de recursos de stock
+
+`src/modules/director/assets.ts` (orquesta), `visual-brief.ts` (dirección visual), `src/modules/stock/ranking.ts` (puntuación y asignación), `visual-signals.ts` (miniaturas, dHash, color).
+
+1. **Dirección visual** (`visual-brief.json`, una llamada a Claude por video y solo para escenas nuevas o cambiadas): qué debe ver el público, foto fija / movimiento / nada, enfoque (literal, contexto, emoción, metáfora), 1–3 búsquedas por familia y etiquetas a evitar.
+2. **Búsqueda**: la `assetQuery` del storyboard + las de la dirección (máx. 6 por escena). Caché de 24 h en SQLite, 60 peticiones/min como máximo, peticiones repetidas compartidas y reintento ante un 429 con renovación corta. La clave nunca sale del servidor ni entra en la caché.
+3. **Lista corta** (8 por escena) por cobertura de la búsqueda en las etiquetas; miniaturas en `cache/stock/thumbs` → dHash y color medio (ffmpeg de Remotion).
+4. **Revisión visual** (Claude, esfuerzo bajo, ≤36 miniaturas por llamada): relevancia frente al brief, composición y descartes (logotipos, texto, ilustraciones, una persona reconocible para un juicio negativo). `DIRECTOR_ASSET_VISION=off` la desactiva.
+5. **Puntuación** 0–10 (pertinencia, calidad, composición, encaje con el hueco) y **asignación** empezando por las escenas con menos candidatos buenos, con penalización por fotos casi iguales, mismo autor, mismo color y uso en otros proyectos. Por debajo de 4,5 la escena se compone sin foto.
+
+`assets.json` guarda por escena la puntuación, el motivo, el brief y las 6 mejores alternativas; `locked: true` (o `--pick`) fija una elección. Sin IA (o sin crédito en Anthropic) se avisa y se elige solo por etiquetas: funciona, pero no detecta logotipos ni fotos que no cuentan lo que dice la escena; revisa `qa/assets.html`.
+Pendiente (fase 4): video en el Director (tramo, recorte 9:16, velocidad) — la dirección visual ya marca qué escenas piden movimiento.
+
+## Datos abiertos, tipografía e iconos
+
+**Datos reales** (`src/modules/data/`): `visual.data = { provider: 'owid' | 'worldbank', indicator, entities, from, to }`.
+- `owid`: `indicator` = slug del gráfico de Our World in Data (`life-expectancy`); `worldbank`: código WDI (`NY.GDP.PCAP.CD`). `entities` = ISO alfa-3 (`MEX`), mundo = `OWID_WRL` / `WLD`. Ambas fuentes son CC BY 4.0 y no piden clave.
+- Se descarga una vez por referencia (caché HTTP 24 h + `data.json` del proyecto) y viaja en la línea de tiempo (`TimedScene.data`); el render no usa la red. Los nombres de país salen en el idioma del video.
+- `line-chart` y `map` exigen `data` y fallan con un error claro si la fuente no responde o no hay valores: no hay respaldo con cifras inventadas. En `bar-chart`, `counter` y `progress`, `data` sustituye las cifras escritas por el último valor de cada serie (con fuente y año); si falla, avisa y se usan las del storyboard.
+- Rótulo de fuente siempre visible: proveedor, cita, año y licencia. Mapa: Natural Earth 1:110m (dominio público) en `src/remotion/director/geo/`.
+
+**Tipografía**: además de las 7 familias base, 14 de Google Fonts (paquetes `@fontsource`, OFL) en `EXTRA_FONTS` (`styles-extended.ts`), copiadas a `public/fonts` por `npm run setup`. Se eligen con `direction.overrides.displayFont/textFont` (clave de `FONT_STACKS`); el Director de arte automático también puede proponerlas. El peso se ajusta al más cercano disponible y `charEm` (medido) alimenta el ajuste de líneas y el control de calidad.
+
+**Iconos**: las capas `icon` aceptan cualquier nombre de Lucide en kebab-case (`hand-coins`, `trending-down`; 2 181 iconos, ISC), dibujados trazo a trazo; los propios del kit tienen prioridad y una palabra clave libre sigue resolviéndose con `iconFor`.

@@ -1,4 +1,5 @@
 import React from 'react';
+import LUCIDE_NODES from 'lucide-static/icon-nodes.json';
 import { normWord } from '../../shared/cues';
 
 /**
@@ -28,6 +29,9 @@ const PATHS: Record<IconName, string> = {
   dot: 'M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6z',
 };
 
+/** Nombres de los iconos propios. */
+export const OWN_ICONS: ReadonlySet<string> = new Set(Object.keys(PATHS));
+
 const KEYWORDS: Array<[IconName, string[]]> = [
   ['chat', ['whatsapp', 'mensaje', 'mensajes', 'chat', 'message', 'messages', 'conversacion', 'dm', 'inbox', 'atencion', 'responde', 'respuesta']],
   ['calendar', ['calendario', 'agenda', 'agendar', 'cita', 'citas', 'calendar', 'appointment', 'booking', 'reserva', 'reservas']],
@@ -55,5 +59,37 @@ export function iconFor(text: string): IconName {
 export const Icon: React.FC<{ name: IconName; size: number; color: string; stroke?: number; draw?: number; fill?: string }> = ({ name, size, color, stroke = 2, draw = 1, fill = 'none' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" style={{ flex: 'none', overflow: 'visible' }}>
     <path d={PATHS[name]} fill={fill} stroke={color} strokeWidth={stroke} strokeLinecap="square" strokeLinejoin="miter" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - draw} />
+  </svg>
+);
+
+
+/**
+ * Lucide (ISC, ~2.000 iconos de trazo en rejilla de 24): para capas icon cuyo texto es un nombre de Lucide
+ * en kebab-case (receipt, hand-coins, trending-down…). Mismo dibujado por trazo que los iconos propios.
+ */
+type LucideNode = [string, Record<string, string>];
+const LUCIDE = LUCIDE_NODES as unknown as Record<string, LucideNode[]>;
+const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+
+export function isLucideIcon(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(LUCIDE, name);
+}
+
+export const LucideIcon: React.FC<{ name: string; size: number; color: string; stroke?: number; draw?: number }> = ({ name, size, color, stroke = 2, draw = 1 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ overflow: 'visible' }}>
+    {(LUCIDE[name] ?? []).map(([tag, attrs], i) =>
+      React.createElement(tag, {
+        key: i,
+        ...Object.fromEntries(Object.entries(attrs).map(([k, v]) => [camel(k), v])),
+        fill: 'none',
+        stroke: color,
+        strokeWidth: stroke,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        pathLength: 1,
+        strokeDasharray: 1,
+        strokeDashoffset: 1 - draw,
+      }),
+    )}
   </svg>
 );

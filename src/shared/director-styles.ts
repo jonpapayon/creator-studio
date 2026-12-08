@@ -1,7 +1,7 @@
 import { COMPOSITIONS, type CompositionType, type Direction, type Intensity, type StyleDimension, type StyleId, type TransitionType } from './storyboard';
-import { EXTENDED_STYLES, FONT_STACKS } from './styles-extended';
+import { EXTENDED_STYLES, EXTRA_FONTS, FONT_STACKS } from './styles-extended';
 
-export { FONT_STACKS };
+export { EXTRA_FONTS, FONT_STACKS };
 
 /** Orden de preferencia completo: las indicadas primero y el resto de la biblioteca después. */
 const order = (first: CompositionType[]): CompositionType[] => [...first, ...COMPOSITIONS.filter((c) => !first.includes(c))];
@@ -119,6 +119,10 @@ export const DIRECTOR_FONT_FILES: Array<{ family: string; weight: number; style?
   ...[700, 800].map((w) => ({ family: 'Syne', weight: w, file: `fonts/syne-${w}.woff2` })),
   ...[400, 700].map((w) => ({ family: 'Space Mono', weight: w, file: `fonts/space-mono-${w}.woff2` })),
   ...[500, 800].map((w) => ({ family: 'Unbounded', weight: w, file: `fonts/unbounded-${w}.woff2` })),
+  ...EXTRA_FONTS.flatMap((f) => [
+    ...f.weights.map((w) => ({ family: f.family, weight: w, file: `fonts/${f.slug}-${w}.woff2` })),
+    ...(f.italics ?? []).map((w) => ({ family: f.family, weight: w, style: 'italic' as const, file: `fonts/${f.slug}-${w}-italic.woff2` })),
+  ]),
 ];
 
 /** Familias que usa un estilo (para cargar solo las fuentes necesarias). */
@@ -414,8 +418,13 @@ export function composeDirection(d: Direction, lookup: (id: string) => StyleSyst
   const o = d.overrides;
   if (o.palette) out.palette = { ...out.palette, ...o.palette };
   const stack = (k?: string) => (k && k in FONT_STACKS ? FONT_STACKS[k as keyof typeof FONT_STACKS] : undefined);
-  if (stack(o.displayFont)) out.fonts = { ...out.fonts, display: stack(o.displayFont)!, numeric: stack(o.displayFont)! };
-  if (stack(o.textFont)) out.fonts = { ...out.fonts, text: stack(o.textFont)! };
+  // Con una familia de la ampliación, el peso se ajusta al más cercano que existe (sin negritas sintéticas)
+  const weightFor = (k: string | undefined, want: number) => {
+    const f = EXTRA_FONTS.find((x) => x.key === k);
+    return f ? f.weights.reduce((a, w) => (Math.abs(w - want) < Math.abs(a - want) ? w : a)) : want;
+  };
+  if (stack(o.displayFont)) out.fonts = { ...out.fonts, display: stack(o.displayFont)!, numeric: stack(o.displayFont)!, displayWeight: weightFor(o.displayFont, out.fonts.displayWeight) };
+  if (stack(o.textFont)) out.fonts = { ...out.fonts, text: stack(o.textFont)!, textWeight: weightFor(o.textFont, out.fonts.textWeight) };
   out.id = directionId(d);
   out.name = d.name ?? [base.name, ...d.blend.map((b) => lookup(b.style)?.name ?? b.style)].join(' × ');
   out.family = 'Dirección combinada';
@@ -439,7 +448,7 @@ export function invertStyle(style: StyleSystem): StyleSystem {
 export const INTENSITY_SCALE: Record<Intensity, number> = { low: 0.55, medium: 1, high: 1.45 };
 
 /** Anchura media de carácter (em) de la familia del titular, para que las fuentes anchas no desborden. */
-const CHAR_EM: Record<string, number> = { Unbounded: 0.84, Syne: 0.76, Anton: 0.47, Fraunces: 0.6, 'DM Serif Display': 0.55, Inter: 0.6, 'Space Grotesk': 0.62 };
+const CHAR_EM: Record<string, number> = { Unbounded: 0.84, Syne: 0.76, Anton: 0.47, Fraunces: 0.6, 'DM Serif Display': 0.55, Inter: 0.6, 'Space Grotesk': 0.62, ...Object.fromEntries(EXTRA_FONTS.map((f) => [f.family, f.charEm])) };
 export function displayCharEm(style: StyleSystem): number {
   const fam = style.fonts.display.split(',')[0]!.replace(/['"]/g, '').trim();
   return (CHAR_EM[fam] ?? 0.62) * (style.type.transform === 'uppercase' ? 1.08 : 1);

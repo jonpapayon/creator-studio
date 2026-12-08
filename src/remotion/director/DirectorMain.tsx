@@ -6,6 +6,8 @@ import { Texture } from './treatment';
 import { DEFAULT_STAGING, type DirectorTimeline, type Staging, type TimedScene, type TransitionType } from '../../shared/storyboard';
 import { Backdrop } from './components/Backdrop';
 import { BarChart } from './components/BarChart';
+import { LineChart } from './components/LineChart';
+import { MapChart } from './components/MapChart';
 import { Calendar } from './components/Calendar';
 import { Captions } from './components/Captions';
 import { Chat } from './components/Chat';
@@ -134,6 +136,10 @@ const SceneContent: React.FC<{ ts: TimedScene; lang: 'es' | 'en' }> = ({ ts, lan
       return <StatementClose scene={s} />;
     case 'canvas':
       return <Canvas scene={s} image={ts.image} />;
+    case 'line-chart':
+      return <LineChart scene={s} data={ts.data} lang={lang} />;
+    case 'map':
+      return <MapChart scene={s} data={ts.data} lang={lang} />;
   }
 };
 

@@ -54,9 +54,11 @@ export const DataScatter: React.FC<{ scene: Scene }> = ({ scene }) => {
           </div>
         );
       })}
-      <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 30 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 30 * u }}>
-        <span>FUENTES {String(appeared).padStart(2, '0')}</span>
-        <span style={{ color: p.primary }}>CONECTADAS 00</span>
+      <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 30 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 10 * u }}>
+        {/* Sin rótulos inventados: un punto hueco por elemento disperso, que se marca al aparecer (ninguno conectado) */}
+        {Array.from({ length: scene.visual.items.length }, (_, k) => (
+          <span key={k} style={{ width: 16 * u, height: 16 * u, borderRadius: style.radius ? '50%' : 0, border: `${2 * u}px solid ${k < appeared ? p.primary : p.ink}` }} />
+        ))}
       </div>
     </>
   );

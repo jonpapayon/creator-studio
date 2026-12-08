@@ -31,7 +31,7 @@ La vara: *un video dirigido con intención*, no *una colección de diapositivas 
 | Tipografía suiza | Conceptos, sistemas, comparaciones | `swiss-editorial` |
 | Motion minimalista | Una idea fuerte, pocas piezas | `minimal` (evita la pobreza: escenas cortas y una pieza fuerte cada una) |
 | Tipografía experimental | Ensayo, giro conceptual | `experimental`, `kinetic-type` |
-| Visualización de datos | Cifras con fuente | `digital-systems`, `bar-chart`, `counter`, `data-*` |
+| Visualización de datos | Cifras con fuente | `digital-systems`, `bar-chart`, `line-chart`, `map`, `counter`, `data-*` (datos abiertos: `visual.data`) |
 | Revista contemporánea | Tendencias, cultura, negocio | `premium-commercial`, `collage-mixed`, `retro-analog` |
 
 Las bases se mezclan por dimensión (`direction.blend`: palette, typography, layout, motion, transitions, texture, image, surfaces, backdrop, rhythm, sound) y se ajustan con `overrides`. Una dirección es una **decisión de concepto**, no un preset de color.

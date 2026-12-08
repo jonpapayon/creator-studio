@@ -3,7 +3,7 @@ import { useCurrentFrame, useVideoConfig } from 'remotion';
 import { StyledImage } from '../treatment';
 import { layerEnterFrame } from '../../../shared/cues';
 import type { Layer, Scene, TimedScene } from '../../../shared/storyboard';
-import { Icon, iconFor, type IconName } from '../icons';
+import { Icon, iconFor, type IconName, isLucideIcon, LucideIcon, OWN_ICONS } from '../icons';
 import { displayType, easeOut, highlightColor, labelType, lerp, progress, rand, uiBorder, uiRadius, uiShadow, useScene, type Box } from '../kit';
 import { formatNumber } from '../components/Counter';
 
@@ -113,10 +113,13 @@ const LayerItem: React.FC<{ layer: Layer; index: number; at: number; box: Box; i
       );
     }
     case 'icon': {
-      const name = (/^[a-z]+$/.test(l.text) ? l.text : iconFor(l.text)) as IconName;
+      // Iconos propios primero (los proyectos existentes no cambian); después Lucide por nombre; si no, por palabra clave
+      const own = /^[a-z]+$/.test(l.text) && OWN_ICONS.has(l.text);
+      const lucide = !own && isLucideIcon(l.text.trim());
+      const name = (own ? l.text : iconFor(l.text)) as IconName;
       return (
         <div style={{ ...wrap, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={name} size={Math.min(box.w, box.h)} color={c} stroke={2.2} draw={draw} />
+          {lucide ? <LucideIcon name={l.text.trim()} size={Math.min(box.w, box.h)} color={c} stroke={style.fonts.displayWeight <= 400 ? 1.5 : 2.2} draw={draw} /> : <Icon name={name} size={Math.min(box.w, box.h)} color={c} stroke={2.2} draw={draw} />}
         </div>
       );
     }

@@ -9,7 +9,17 @@ import type { z } from 'zod';
  */
 export interface CreativeLLM {
   readonly name: string;
-  generate<S extends z.ZodType>(opts: { label: string; system: string; user: string; schema: S }): Promise<z.infer<S>>;
+  generate<S extends z.ZodType>(opts: GenerateOptions<S>): Promise<z.infer<S>>;
+}
+
+export interface GenerateOptions<S extends z.ZodType> {
+  label: string;
+  system: string;
+  user: string;
+  schema: S;
+  /** Imágenes JPEG que acompañan al texto, cada una precedida de su etiqueta (revisión visual de recursos). */
+  images?: Array<{ label: string; jpeg: Buffer }>;
+  effort?: 'low' | 'medium' | 'high';
 }
 
 export class LLMError extends Error {}
@@ -26,15 +36,28 @@ export class ClaudeLLM implements CreativeLLM {
   /** Uso acumulado de esta instancia (tokens y coste estimado). */
   readonly usage = { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, fallbacks: 0 };
 
-  async generate<S extends z.ZodType>(opts: { label: string; system: string; user: string; schema: S }): Promise<z.infer<S>> {
+  async generate<S extends z.ZodType>(opts: GenerateOptions<S>): Promise<z.infer<S>> {
     let response;
     try {
       response = await this.client.beta.messages.parse({
         model: MODEL,
         max_tokens: 16000,
-        output_config: { effort: 'medium', format: zodOutputFormat(opts.schema) },
+        output_config: { effort: opts.effort ?? 'medium', format: zodOutputFormat(opts.schema) },
         system: opts.system,
-        messages: [{ role: 'user', content: opts.user }],
+        messages: [
+          {
+            role: 'user',
+            content: opts.images?.length
+              ? [
+                  ...opts.images.flatMap((im) => [
+                    { type: 'text' as const, text: im.label },
+                    { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: im.jpeg.toString('base64') } },
+                  ]),
+                  { type: 'text' as const, text: opts.user },
+                ]
+              : opts.user,
+          },
+        ],
         // Si el modelo rechaza la petición, el servidor la repite con el modelo de respaldo adecuado
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',

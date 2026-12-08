@@ -169,3 +169,85 @@ describe('exclusiones semánticas', () => {
     expect(evaluateAsset(a, c, { minDuration: 2, blocklist: [], usedBefore: 0, output: { width: 1080, height: 1920 } }).accepted).toBe(false);
   });
 });
+
+describe('Selección inteligente de recursos (fases 1–3)', () => {
+  const photo = (id: number, tags: string, extra: Record<string, unknown> = {}) =>
+    mapPixabayImage({ id, pageURL: `https://pixabay.com/photos/x-${id}/`, tags, largeImageURL: `https://pixabay.com/get/${id}_1280.jpg`, webformatURL: `https://pixabay.com/get/${id}_640.jpg`, imageWidth: 6000, imageHeight: 4000, user: `autor${id}`, user_id: id, views: 1000, downloads: 500, likes: 40, ...extra });
+
+  it('Pixabay: miniatura de 340 px, etiquetas en orden y popularidad', () => {
+    const p = photo(21, 'Cashier, shop, payment');
+    expect(p.preview).toBe('https://pixabay.com/get/21_340.jpg');
+    expect(p.tags).toEqual(['cashier', 'shop', 'payment']);
+    expect(p.popularity).toEqual({ views: 1000, downloads: 500, likes: 40 });
+  });
+
+  it('Pixabay: filtros opcionales en la petición y horizontal por defecto', async () => {
+    const urls: string[] = [];
+    const fake = (async (url: string | URL) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ hits: [] }));
+    }) as typeof fetch;
+    const prov = new PixabayProvider('k', fake);
+    await prov.searchPhotos('filtros por defecto', { orientation: 'portrait', perPage: 5 });
+    await prov.searchPhotos('filtros vertical', { orientation: 'portrait', perPage: 5, photoOrientation: 'vertical', category: 'business', editorsChoice: true, order: 'latest' });
+    expect(urls[0]).toContain('orientation=horizontal');
+    expect(urls[0]).toContain('min_width=1280');
+    expect(urls[1]).toContain('orientation=vertical');
+    expect(urls[1]).toContain('min_height=1280');
+    expect(urls[1]).toContain('category=business');
+    expect(urls[1]).toContain('editors_choice=true');
+    expect(urls[1]).toContain('order=latest');
+  });
+
+  it('429 con renovación corta: espera y reintenta una vez', async () => {
+    let calls = 0;
+    const fake = (async () => {
+      calls++;
+      return calls === 1 ? new Response('limit', { status: 429, headers: { 'X-RateLimit-Reset': '0.05', 'X-RateLimit-Remaining': '0' } }) : new Response(JSON.stringify({ hits: [] }));
+    }) as typeof fetch;
+    await new PixabayProvider('k', fake).searchPhotos('reintento 429', { orientation: 'portrait', perPage: 5 });
+    expect(calls).toBe(2);
+  });
+
+  it('dHash: imágenes iguales a distancia 0, opuestas a 64', async () => {
+    const { dHash, hamming } = await import('../../src/modules/stock/visual-signals');
+    const ramp = Buffer.from(Array.from({ length: 72 }, (_, i) => (i % 9) * 20));
+    const inv = Buffer.from(Array.from({ length: 72 }, (_, i) => 200 - (i % 9) * 20));
+    expect(hamming(dHash(ramp), dHash(ramp))).toBe(0);
+    expect(hamming(dHash(ramp), dHash(inv))).toBe(64);
+  });
+
+  it('la revisión visual manda sobre las etiquetas', async () => {
+    const { scoreCandidate } = await import('../../src/modules/stock/ranking');
+    const ctx = { maxTag: 4, targetAspect: 1.4, approach: null, minWidth: 900 };
+    const tagsOnly = scoreCandidate({ asset: photo(31, 'open, sign, shop'), family: 'base', query: 'shop', tagScore: 4, judge: { relevance: 2, composition: 7, reject: false, note: 'no muestra un cliente' } }, ctx);
+    const right = scoreCandidate({ asset: photo(32, 'customer, cashier'), family: 'literal', query: 'customer', tagScore: 2, judge: { relevance: 9, composition: 7, reject: false, note: '' } }, ctx);
+    expect(right.score).toBeGreaterThan(tagsOnly.score);
+    expect(right.why).toContain('revisión 9/10');
+  });
+
+  it('asignación: evita fotos casi iguales y no repite recursos entre escenas', async () => {
+    const { assignDiverse, scoreCandidate } = await import('../../src/modules/stock/ranking');
+    const ctx = { maxTag: 4, targetAspect: 1.4, approach: null, minWidth: 900 };
+    const mk = (id: number, rel: number, hash: string, author?: string) =>
+      scoreCandidate({ asset: { ...photo(id, 'customer, shop'), ...(author ? { author } : {}) }, family: 'base', query: 'customer', tagScore: 4, judge: { relevance: rel, composition: 8, reject: false, note: '' }, hash }, ctx);
+    const a1 = mk(41, 9, 'ffff0000ffff0000');
+    const a2 = mk(42, 9, 'ffff0000ffff0001'); // casi igual a a1
+    const b1 = mk(43, 8, '0f0f0f0f0f0f0f0f');
+    const picks = assignDiverse([
+      { sceneId: 's1', candidates: [a1, b1] },
+      { sceneId: 's2', candidates: [a1, a2, b1] },
+    ]);
+    const ids = [...picks.values()].map((p) => p.pick.asset.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toEqual(expect.arrayContaining(['41', '42']));
+  });
+
+  it('descartes de la revisión y puntuaciones bajas dejan la escena sin foto', async () => {
+    const { assignDiverse, scoreCandidate } = await import('../../src/modules/stock/ranking');
+    const ctx = { maxTag: 4, targetAspect: 1.4, approach: null, minWidth: 900 };
+    const logo = scoreCandidate({ asset: photo(51, 'brand, logo'), family: 'base', query: 'brand', tagScore: 4, judge: { relevance: 9, composition: 9, reject: true, note: 'logo visible' } }, ctx);
+    const weak = scoreCandidate({ asset: photo(52, 'random'), family: 'base', query: 'brand', tagScore: 1, judge: { relevance: 1, composition: 3, reject: false, note: '' } }, ctx);
+    expect(assignDiverse([{ sceneId: 's1', candidates: [logo, weak] }]).size).toBe(0);
+  });
+});

@@ -11,6 +11,7 @@ Reglas técnicas del proyecto. La **dirección creativa** vive aparte, en `docs/
   - Estilos como datos: `src/shared/director-styles.ts`, `src/shared/styles-extended.ts`; mezcla por dimensión con `direction.blend`.
   - Remotion: `src/remotion/director/` (`DirectorMain.tsx`, `kit.tsx` = layout/tipografía/easing comunes, `components/` = 22 composiciones, `layers/` = capas libres y motivo).
   - Calidad antes de renderizar: `src/shared/quality.ts`. Render por segmentos con caché: `src/modules/director/segments.ts`.
+- Datos abiertos (OWID, Banco Mundial) → `visual.data`, módulo `src/modules/data/`, componentes `line-chart` y `map` (d3). Fuentes extra (`EXTRA_FONTS`) e iconos Lucide en capas `icon`: ver `docs/DIRECTOR.md`.
 - Proyectos: `projects/director/<id>/` (`request.json`, `storyboard.json`, `timeline.json`, `treatment.md`, `output/`).
 
 ## Comandos
@@ -20,6 +21,7 @@ Reglas técnicas del proyecto. La **dirección creativa** vive aparte, en `docs/
 - `npm run director:treatment -- <id>`: escribe `treatment.md` (idea, concepto, tabla de escenas) y avisa de huecos de dirección.
 - `npm run qa:frames -- <id>`: fotogramas de entrada/medio/salida por escena + hoja de revisión y comprobaciones automáticas.
 - `npm run qa:studio -- <id>`: abre Remotion Studio con la línea de tiempo real del proyecto.
+- `npm run director:assets -- <id> [--scenes s1,s2] [--refresh] [--pick s2=<id>] [--apply]`: elige las fotos de stock (dirección visual, revisión con Claude, variedad) sin renderizar; hoja en `qa/assets.html`. Sin `--apply` es solo vista previa.
 - `npm run studio`: Remotion Studio sin datos (composiciones vacías).
 
 ## Reglas que no se rompen

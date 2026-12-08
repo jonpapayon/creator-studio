@@ -19,7 +19,7 @@ import { LANGUAGE_NAME, WORDS_PER_SEC, countWords } from './budget';
 import { DIRECTOR_SYSTEM, type CreativeBrief } from './director';
 import { conceptBrief } from './concept';
 import { checkQuality, minSceneSec } from '../../../shared/quality';
-import { ITEM_RULES, StagingSchema } from '../../../shared/storyboard';
+import { ITEM_RULES, DataRefSchema, StagingSchema } from '../../../shared/storyboard';
 import type { Script } from './script';
 
 /**
@@ -42,6 +42,17 @@ const LlmSceneSchema = z.object({
   label: z.string().nullable().describe('Counter/progress caption; chat closing system line; split-screen headers "A|B"; calendar reminder text; flow hub name; end-card brand name'),
   source: z.string().nullable().describe('Verifiable source for any figure (organisation + year), else null'),
   assetQuery: z.string().nullable().describe('English stock-photo search, 2–4 concrete nouns, for photo-focus only'),
+  data: z
+    .object({
+      provider: z.enum(['owid', 'worldbank']),
+      indicator: z.string().describe('owid: grapher chart slug (e.g. life-expectancy, co2-emissions-per-capita, share-of-individuals-using-the-internet) · worldbank: indicator code (e.g. NY.GDP.PCAP.CD, SL.UEM.TOTL.ZS, FP.CPI.TOTL.ZG)'),
+      entities: z.array(z.string()).describe('1–6 ISO 3166-1 alpha-3 codes (MEX, USA, BRA); world: OWID_WRL (owid) or WLD (worldbank)'),
+      from: z.number().nullable().describe('first year or null'),
+      to: z.number().nullable().describe('last year or null'),
+    })
+    .nullable()
+    .optional()
+    .describe('Real public data for line-chart / map (and optionally bar-chart / counter): only when the narration states a real-world statistic that these sources cover. Never invent figures.'),
   inverted: z.boolean().describe('Dark (negative) scene, to mark a turn in the story or the closing; use sparingly'),
   camera: CameraSchema,
   transition: TransitionSchema.describe('Transition INTO this scene'),
@@ -86,6 +97,8 @@ export const CATALOG = `Component library (choose one per scene, parametrise it;
 - counter: one big number counting up, prefix/suffix (e.g. "%", "M", "x"), label below and source line. ONLY for well-established figures with a verifiable source.
 - progress: animated bar 0–100 with label and source. For proportions with a verifiable source.
 - bar-chart: 2–5 horizontal bars (items = short labels ≤18 chars, series = values, suffix = unit) with a mandatory source. For comparing real, sourced figures.
+- line-chart: how a real-world indicator evolved over the years for 1–4 countries (data = {provider, indicator, entities, from}). The figures come from Our World in Data / World Bank, never from you; items/series empty. Only for statistics these sources actually publish (population, GDP, life expectancy, internet use, CO2, inflation, unemployment…).
+- map: the same open data shown geographically: the named countries light up when the narration says them, each with its latest value (data required; 1–6 countries; world aggregates appear as a caption).
 - process: 2–4 step diagram drawn with connectors (items ≤28 chars). For mechanisms, cause → effect, how-it-works.
 - flow: automation/integration hub; a central node (label = hub name, e.g. "Sistema") connects to 2–4 tools (items ≤18 chars, e.g. "WhatsApp", "Calendario", "Base de clientes", "Reseñas") and data pulses travel between them. Icons are chosen from the item words.
 - timeline: 2–4 moments on an axis, items "when|what" (each part ≤26 chars), e.g. "0 min|Pregunta el precio". For sequences in time, waiting, escalation.
@@ -103,7 +116,7 @@ export const CATALOG = `Component library (choose one per scene, parametrise it;
 - query: fictional business-intelligence interface; items[0] = the question typed in the field, items[1..] = answer rows; label = mode: intro (field + suggestion chips), bars (ranking), list (inactive clients), heatmap (weekly pattern), segments (client types). All figures are illustrative and labelled as such.
 - statement-close: closing where the final phrase fills the screen; label = brand wordmark (required), items = optional website.
 - end-card: closing brand card; label = brand name (required), onScreenText = tagline, items = optional single contact line (URL/handle). Only for the last scene and only if a brand is given.
-- canvas: FREE COMPOSITION built from layers (use it when no component fits the concept's metaphor, or for the concept's signature images). The headline sits on top; layers live in the area below, positioned with x, y, w, h as fractions (0–1) of that area. Layer types: text (size s/m/l/xl), shape (detail: rect, circle, ring, line, arrow), icon (text: chat, calendar, users, bell, star, refresh, mail, clock, money, bolt, check, phone, chart, store, cross, database, send, dot — or a keyword), counter (value + detail suffix + text label; illustrative unless sourced), connector (from/to = layer indexes), badge, card (text title + detail line), particles (value = density), bar (value 0–100 + text label), image (uses the scene's assetQuery photo). enter.anim: fade, rise, pop, draw, wipe, type, mask; enter.word = the narration word that triggers it (preferred) or enter.sec; loop: float, pulse, spin, drift; tone: ink, primary, accent, muted, surface; sfx per layer (sparse). Keep 3–10 layers, text layers must not overlap, leave margins. Use canvas for at most 2–3 scenes per video (the concept's signature images); the rest should use the specialised components.
+- canvas: FREE COMPOSITION built from layers (use it when no component fits the concept's metaphor, or for the concept's signature images). The headline sits on top; layers live in the area below, positioned with x, y, w, h as fractions (0–1) of that area. Layer types: text (size s/m/l/xl), shape (detail: rect, circle, ring, line, arrow), icon (text: any Lucide icon name in kebab-case — e.g. receipt, hand-coins, trending-down, piggy-bank, scale, hourglass, truck, users-round — pick the most precise one; or one of the built-in chat, calendar, users, bell, star, refresh, mail, clock, money, bolt, check, phone, chart, store, cross, database, send, dot), counter (value + detail suffix + text label; illustrative unless sourced), connector (from/to = layer indexes), badge, card (text title + detail line), particles (value = density), bar (value 0–100 + text label), image (uses the scene's assetQuery photo). enter.anim: fade, rise, pop, draw, wipe, type, mask; enter.word = the narration word that triggers it (preferred) or enter.sec; loop: float, pulse, spin, drift; tone: ink, primary, accent, muted, surface; sfx per layer (sparse). Keep 3–10 layers, text layers must not overlap, leave margins. Use canvas for at most 2–3 scenes per video (the concept's signature images); the rest should use the specialised components.
 Layers on other components: only small decorative layers (badge, icon, shape, particles) in empty margins, never over text.
 Motif (storyboard level, optional but recommended when the concept has a recurring element): kind counter | clock | tag | progress | dots, shown in the top band through the whole video; states = list of {scene, value}: the value shown from that scene on (e.g. s1 "DÍA 1", s6 "DÍA 2"; clock "09:14"; progress "40%"), always including s1; hideIn = scene ids where it hides (e.g. the closing).
 Transitions available (the style decides which are allowed): cut, fade, slide-up, wipe, zoom, iris (circle opening), push (scenes slide sideways), bars (horizontal bars fill).
@@ -308,6 +321,7 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
           label: nullIfBlank(s.label),
           source: nullIfBlank(s.source),
           assetQuery: nullIfBlank(s.assetQuery),
+          data: s.data ? (DataRefSchema.safeParse({ ...s.data, from: s.data.from ?? null, to: s.data.to ?? null }).data ?? null) : null,
         },
         camera: s.camera,
         transition: i === 0 ? 'cut' : s.transition,

@@ -36,6 +36,8 @@ export const COMPONENT_FILES: Record<CompositionType, string> = {
   query: 'components/Query.tsx',
   'statement-close': 'components/StatementClose.tsx',
   canvas: 'components/Canvas.tsx',
+  'line-chart': 'components/LineChart.tsx',
+  map: 'components/MapChart.tsx',
 };
 
 /** Marco común a todas las escenas. DirectorMain cuenta solo por su propio contenido (importa todos los componentes). */

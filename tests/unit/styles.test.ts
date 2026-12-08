@@ -27,7 +27,7 @@ const scene = (id: string, over: Partial<Scene> = {}): Scene => ({
   look: null,
   purpose: null,
   staging: null,
-  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null },
+  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null },
   ...over,
 });
 
@@ -159,5 +159,24 @@ describe('Calidad según el estilo', () => {
     const swiss = checkQuality(mk('swiss-editorial'), { format: '9:16', language: 'es', style: STYLES['swiss-editorial'] });
     expect(minimal.issues.some((i) => i.message.includes('densidad'))).toBe(true);
     expect(swiss.issues.some((i) => i.message.includes('densidad'))).toBe(false);
+  });
+});
+
+describe('fuentes extra y Lucide', () => {
+  it('cada fuente extra tiene sus archivos en public/fonts y medida CHAR_EM', async () => {
+    const fs = await import('node:fs');
+    const { EXTRA_FONTS, DIRECTOR_FONT_FILES } = await import('../../src/shared/director-styles');
+    for (const f of EXTRA_FONTS) {
+      for (const w of f.weights) {
+        expect(DIRECTOR_FONT_FILES.some((x) => x.file === `fonts/${f.slug}-${w}.woff2`)).toBe(true);
+        expect(fs.existsSync(`public/fonts/${f.slug}-${w}.woff2`)).toBe(true);
+      }
+      expect(f.charEm).toBeGreaterThan(0.3);
+    }
+  });
+  it('reconoce iconos de Lucide por nombre', async () => {
+    const { isLucideIcon } = await import('../../src/remotion/director/icons');
+    expect(isLucideIcon('hand-coins')).toBe(true);
+    expect(isLucideIcon('no-such-icon-xyz')).toBe(false);
   });
 });

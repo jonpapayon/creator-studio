@@ -34,7 +34,7 @@ Una escena por frase o golpe. Cada escena lleva:
   - `backdrop`: `'auto'` (por defecto; los fondos decorativos se atenúan), `'off'` (liso), `'full'` (solo sin texto denso).
   - `type: 'giant' | 'stack'`: en `kinetic-title`, la tipografía como imagen.
 - `transition: 'cut'` por defecto; 3–5 golpes (`flash`, `glitch`, `zoom`…) solo en los giros. `inverted` como mucho una de cada 4–5 escenas.
-- Cifras: con `visual.source`, o rotuladas como ejemplo.
+- Cifras: con `visual.source`, o rotuladas como ejemplo. Si es una estadística pública (población, PIB, esperanza de vida, internet, CO2, inflación…), mejor datos reales con `visual.data` (OWID / Banco Mundial) en `line-chart`, `map`, `bar-chart` o `counter`.
 - Capas: cajas en fracciones del área libre; `enter.word` = la palabra de la narración que las hace entrar.
 
 Construye el storyboard con un script en el scratchpad que ejecute `StoryboardSchema.parse` + `checkQuality` (`src/shared/quality.ts`) e itera hasta que no haya avisos. Para crear el proyecto: `createDirectorProject(request)` + escribir `storyboard.json`. Patrón de Web Wizards en los `request.json` anteriores: voz ElevenLabs Nacho, `voiceSpeed` 1,15, `tempo` 1, `musicMode: 'synth'`, `subtitles: false`.
@@ -43,8 +43,9 @@ Construye el storyboard con un script en el scratchpad que ejecute `StoryboardSc
 
 1. `npm run director:treatment -- <id>` → `treatment.md` + huecos de dirección. Corrígelos.
 2. `npm run qa:frames -- <id>` → `qa/index.html` (fotogramas de entrada, medio y salida de cada escena) + comprobación de choques y desbordes. Nunca genera voz de pago: si la narración es nueva, usa una voz local gratuita (tiempos aproximados).
-3. **Mira los fotogramas** (lee los PNG): texto cortado, choques, cuadros vacíos, escenas repetidas, escenas flojas frente a su `purpose`. Corrige y repite. Para recorrer fotograma a fotograma: `npm run qa:studio -- <id>`.
-4. Si el cambio es grande, enseña al usuario el tratamiento y los fotogramas clave: su aprobación va antes de la voz de pago.
+3. Fotos de stock: `npm run director:assets -- <id>` y mira `qa/assets.html` (elegida, alternativas, motivos). Una foto que no cuenta la escena → `--pick sN=<id>` entre sus candidatos, o cambia `assetQuery`.
+4. **Mira los fotogramas** (lee los PNG): texto cortado, choques, cuadros vacíos, escenas repetidas, escenas flojas frente a su `purpose`. Corrige y repite. Para recorrer fotograma a fotograma: `npm run qa:studio -- <id>`.
+5. Si el cambio es grande, enseña al usuario el tratamiento y los fotogramas clave: su aprobación va antes de la voz de pago.
 
 ## 4 · Render final
 

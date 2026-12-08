@@ -107,6 +107,8 @@ export function minSceneSec(s: Scene): number {
     'split-screen': 1.8 + n * 0.7,
     funnel: 3.4,
     'bar-chart': 2.4,
+    'line-chart': 3.4,
+    map: 3,
     timeline: 1.6 + n * 0.6,
     process: 1.4 + n * 0.6,
     checklist: 1.4 + n * 0.55,
@@ -156,7 +158,9 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     const longest = s.onScreenText.split(/\s+/).reduce((a, w) => (w.length > a.length ? w : a), '');
     // Mismo cálculo que el render: escala del titular del estilo × corrección por anchura de su tipografía
     const wordW = longest.length * px * own.layout.headlineScale * fontFit(own) * displayCharEm(own);
-    if (wordW > cw) issues.push({ level: 'error', check: 'legibility', sceneId: id, message: `Escena ${n}: «${longest}» no cabe en una línea a ese tamaño en ${opts.format}; acorta la palabra o el titular.` });
+    // TypePoster (staging.type giant/stack) ajusta el cuerpo midiendo el texto real: no aplica
+    const poster = s.composition === 'kinetic-title' && !!s.staging && s.staging.type !== 'style';
+    if (!poster && wordW > cw) issues.push({ level: 'error', check: 'legibility', sceneId: id, message: `Escena ${n}: «${longest}» no cabe en una línea a ese tamaño en ${opts.format}; acorta la palabra o el titular.` });
     const perLine = Math.max(6, Math.floor(cw / (px * (upper ? 0.66 : 0.58))));
     const lines = Math.ceil(s.onScreenText.length / perLine);
     if (lines > 4) issues.push({ level: 'warn', check: 'legibility', sceneId: id, message: `Escena ${n}: el titular ocupa ~${lines} líneas; en móvil conviene un máximo de 3–4.` });
@@ -173,9 +177,9 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     s.visual.items.forEach((it, k) => issues.push(...spellingIssues(it.replace(/^(>|✕|x|\?)\s+/i, ''), `Escena ${n} (elemento ${k + 1})`, id, opts.language)));
     if (s.visual.label) issues.push(...spellingIssues(s.visual.label, `Escena ${n} (rótulo)`, id, opts.language));
     // Cifras sin fuente fuera de contadores/gráficos: deben ser ejemplos rotulados como tales o llevar fuente
-    const DATA_EXEMPT: CompositionType[] = ['counter', 'progress', 'bar-chart', 'query', 'calendar', 'timeline', 'chat'];
+    const DATA_EXEMPT: CompositionType[] = ['counter', 'progress', 'bar-chart', 'line-chart', 'map', 'query', 'calendar', 'timeline', 'chat'];
     const textWithNumbers = [s.onScreenText, ...s.visual.items, s.visual.label ?? ''].find((t) => /\d+\s?%|\$\s?\d|\d[\d.,]*\s?(millones|mil|veces|x\b)|\b\d{2,}\b/i.test(t));
-    if (textWithNumbers && !s.visual.source && !DATA_EXEMPT.includes(s.composition) && !/ejemplo|ilustrativ|example|illustrative/i.test([s.visual.label, s.onScreenText, ...s.visual.items].join(' ')))
+    if (textWithNumbers && !s.visual.source && !s.visual.data && !DATA_EXEMPT.includes(s.composition) && !/ejemplo|ilustrativ|example|illustrative/i.test([s.visual.label, s.onScreenText, ...s.visual.items].join(' ')))
       issues.push({ level: 'warn', check: 'data', sceneId: id, message: `Escena ${n}: cifra sin fuente («${textWithNumbers}»); añade la fuente o rotúlala como ejemplo.` });
     // Sincronía: los elementos que la voz no nombra aparecen por reparto uniforme
     if (SYNC_COMPONENTS.includes(s.composition) && s.visual.items.length) {

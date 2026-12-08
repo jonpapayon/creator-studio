@@ -29,6 +29,9 @@ interface PixabayVideoHit {
   videos: Partial<Record<'large' | 'medium' | 'small' | 'tiny', PixabayVideoFile>>;
   user: string;
   user_id: number;
+  views?: number;
+  downloads?: number;
+  likes?: number;
 }
 interface PixabayImageHit {
   id: number;
@@ -41,7 +44,16 @@ interface PixabayImageHit {
   imageHeight: number;
   user: string;
   user_id: number;
+  previewURL?: string;
+  webformatURL?: string;
+  views?: number;
+  downloads?: number;
+  likes?: number;
 }
+
+const splitTags = (tags: string) => tags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+const stats = (h: { views?: number; downloads?: number; likes?: number }) =>
+  h.views == null && h.downloads == null && h.likes == null ? undefined : { views: h.views ?? 0, downloads: h.downloads ?? 0, likes: h.likes ?? 0 };
 
 /** "https://pixabay.com/videos/man-fishing-lake-12345/" → "man fishing lake" */
 export function pixabaySlug(pageURL: string): string {
@@ -70,6 +82,10 @@ export function mapPixabayVideo(v: PixabayVideoHit): StockAsset {
     pageUrl: v.pageURL,
     files,
     license: PIXABAY_LICENSE,
+    // Fotograma de la versión pequeña: suficiente para evaluar el encuadre sin descargar el clip
+    preview: v.videos.tiny?.thumbnail || v.videos.small?.thumbnail || v.videos.medium?.thumbnail || undefined,
+    tags: splitTags(v.tags),
+    popularity: stats(v),
   };
 }
 
@@ -96,7 +112,20 @@ export function mapPixabayImage(p: PixabayImageHit): StockAsset {
     pageUrl: p.pageURL,
     files,
     license: PIXABAY_LICENSE,
+    // webformat de 340 px (las URLs de Pixabay admiten _340/_640/_960): solo para evaluar y mostrar resultados
+    preview: p.webformatURL ? p.webformatURL.replace(/_640(\.\w+)$/, '_340$1') : p.previewURL,
+    tags: splitTags(p.tags),
+    popularity: stats(p),
   };
+}
+
+/** Filtros opcionales comunes a fotos y videos. */
+function filters(opts: SearchOptions): Record<string, string> {
+  const f: Record<string, string> = {};
+  if (opts.category) f.category = opts.category;
+  if (opts.editorsChoice) f.editors_choice = 'true';
+  if (opts.order) f.order = opts.order;
+  return f;
 }
 
 export class PixabayProvider implements StockProvider {
@@ -126,7 +155,9 @@ export class PixabayProvider implements StockProvider {
       lang: opts.locale ?? 'en',
       video_type: 'film',
       safesearch: 'true',
-      min_height: '1080',
+      min_height: String(opts.minHeight ?? 1080),
+      ...(opts.minWidth ? { min_width: String(opts.minWidth) } : {}),
+      ...filters(opts),
       per_page: String(Math.min(200, Math.max(3, opts.perPage))),
     });
     return (data.hits ?? []).map(mapPixabayVideo);
@@ -138,9 +169,11 @@ export class PixabayProvider implements StockProvider {
       lang: opts.locale ?? 'en',
       image_type: 'photo',
       // Sin acceso completo, las fotos llegan a 1280 px: solo las horizontales alcanzan calidad de tarjeta
-      orientation: 'horizontal',
+      orientation: opts.photoOrientation ?? 'horizontal',
       safesearch: 'true',
-      min_width: '1280',
+      min_width: String(opts.minWidth ?? (opts.photoOrientation === 'vertical' ? 0 : 1280)),
+      ...(opts.minHeight || opts.photoOrientation === 'vertical' ? { min_height: String(opts.minHeight ?? 1280) } : {}),
+      ...filters(opts),
       per_page: String(Math.min(200, Math.max(3, opts.perPage))),
     });
     return (data.hits ?? []).map(mapPixabayImage);

@@ -21,7 +21,9 @@ export const TypePoster: React.FC<{ text: string; emphasis: string | null; mode:
   const emphWords = (emphasis ?? '').split(/\s+/).map(normWord).filter(Boolean);
   const isEmph = (w: string) => emphWords.includes(normWord(w));
   // Instante en que la voz dice la palabra destacada (o el arranque si no la dice)
-  const hit = spoken.find((w) => emphWords.includes(normWord(w.text)));
+  // Se busca la palabra con más carga (la más larga) y se acepta su forma flexionada: «el peor» → «peores»
+  const lead = emphWords.reduce((a, w) => (w.length > a.length ? w : a), '');
+  const hit = spoken.find((w) => emphWords.includes(normWord(w.text))) ?? (lead.length >= 4 ? spoken.find((w) => normWord(w.text).startsWith(lead)) : undefined);
   const cue = hit ? Math.max(4, Math.round(hit.start * fps) - 3) : 6;
 
   if (mode === 'giant') {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { z } from 'zod';
-import { STYLES, type StyleSystem } from '../../../shared/director-styles';
+import { EXTRA_FONTS, FONT_STACKS, STYLES, type StyleSystem } from '../../../shared/director-styles';
 import { DirectionSchema, STYLE_DIMENSIONS, type Direction, type VideoRequest } from '../../../shared/storyboard';
 import type { CreativeLLM } from '../llm';
 import { directorPaths, listDirectorProjects } from '../store';
@@ -27,6 +27,8 @@ const LlmDirectionSchema = z.object({
   base: z.string().describe('Style id from the catalog'),
   blend: z.array(z.object({ style: z.string(), dims: z.array(z.enum(STYLE_DIMENSIONS)) })).describe('0–2 other styles and which dimensions to take from each; empty when a single style is best'),
   looks: z.array(z.string()).describe('0–2 style ids usable for specific scenes (e.g. data scenes inside a documentary); empty if not needed'),
+  displayFont: z.string().nullable().describe('Optional headline font id from the type list, to give this direction its own voice; null keeps the style font'),
+  textFont: z.string().nullable().describe('Optional body font id from the type list; null keeps the style font'),
   name: z.string().describe('Short name for this direction (in the request language)'),
   rationale: z.string().describe('Why this direction fits (2–3 sentences, in the request language)'),
 });
@@ -71,7 +73,9 @@ function cleanDirection(d: z.infer<typeof LlmDirectionSchema>): Direction | null
   if (!lookupStyle(d.base)) return null;
   const blend = d.blend.filter((b) => b.style !== d.base && STYLES[b.style] && b.dims.length).slice(0, 2);
   const looks = [...new Set(d.looks)].filter((id) => id !== d.base && lookupStyle(id)).slice(0, 2);
-  return DirectionSchema.parse({ base: d.base, blend, looks, overrides: {}, name: d.name.slice(0, 60), rationale: d.rationale.slice(0, 600) });
+  // La manuscrita no sirve como cuerpo ni titular de un video entero: solo se elige a mano
+  const font = (k: string | null) => (k && k in FONT_STACKS && k !== 'caveat' ? k : undefined);
+  return DirectionSchema.parse({ base: d.base, blend, looks, overrides: { displayFont: font(d.displayFont), textFont: font(d.textFont) }, name: d.name.slice(0, 60), rationale: d.rationale.slice(0, 600) });
 }
 
 export class LLMArtDirector implements ArtDirector {
@@ -92,6 +96,8 @@ First analyse the request: topic, audience, goal, type of information, tone, and
 - base: the style whose composition logic, rhythm and density fit best (consider the length: very short videos suit rapid styles; long, reflective ones suit slow styles).
 - blend: only if a real combination improves it (e.g. documentary photography with Swiss typography and layout). Take whole dimensions (${STYLE_DIMENSIONS.join(', ')}). Never blend more than 2 styles.
 - looks: secondary styles for specific scenes only when the content changes nature (e.g. an infographic scene inside a documentary).
+- displayFont / textFont (optional): a type pairing from this list when it gives the direction a more fitting or less repeated voice than the style's own fonts. Display faces must stay legible as big headlines; script faces (caveat) only as text accents, never display:
+${EXTRA_FONTS.filter((f) => f.key !== 'caveat').map((f) => `  ${f.key}: ${f.family} — ${f.voice}`).join('\n')}
 - Respect explicit visual directions, brand identities or colours in the request: if the request names a style or a brand look, follow it.
 Also give two genuinely different alternatives. Names and rationales in ${req.language === 'es' ? 'Spanish' : 'English'}.`;
     const r = await this.llm.generate({ label: 'la dirección creativa', system: DIRECTOR_SYSTEM, user, schema: ProposalSchema });

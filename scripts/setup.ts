@@ -10,6 +10,7 @@
  *   npm run setup                # modelo por defecto (WHISPER_MODEL o base-q5_1)
  *   npm run setup -- small-q5_1  # otro modelo
  */
+import { EXTRA_FONTS } from '../src/shared/styles-extended';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,6 +54,10 @@ async function main() {
     ...[400, 700].map((w): [string, string] => [`@fontsource/space-mono/files/space-mono-latin-${w}-normal.woff2`, `space-mono-${w}.woff2`]),
     ...[500, 800].map((w): [string, string] => [`@fontsource/unbounded/files/unbounded-latin-${w}-normal.woff2`, `unbounded-${w}.woff2`]),
   ];
+  for (const f of EXTRA_FONTS) {
+    for (const w of f.weights) fonts.push([`@fontsource/${f.slug}/files/${f.slug}-latin-${w}-normal.woff2`, `${f.slug}-${w}.woff2`]);
+    for (const w of f.italics ?? []) fonts.push([`@fontsource/${f.slug}/files/${f.slug}-latin-${w}-italic.woff2`, `${f.slug}-${w}-italic.woff2`]);
+  }
   for (const [src, dst] of fonts) {
     const to = path.join(PATHS.publicDir, 'fonts', dst);
     if (!fs.existsSync(to)) fs.copyFileSync(path.join(ROOT, 'node_modules', src), to);

@@ -197,6 +197,8 @@ export const COMPOSITIONS = [
   'query',
   'statement-close',
   'canvas',
+  'line-chart',
+  'map',
 ] as const;
 export const CompositionSchema = z.enum(COMPOSITIONS);
 
@@ -224,6 +226,8 @@ export const COMPOSITION_LABELS: Record<(typeof COMPOSITIONS)[number], string> =
   query: 'Consulta al negocio (interfaz)',
   'statement-close': 'Cierre con frase final',
   canvas: 'Composición libre (capas)',
+  'line-chart': 'Evolución con datos reales',
+  map: 'Mapa con datos reales',
 };
 export type CompositionType = z.infer<typeof CompositionSchema>;
 
@@ -299,6 +303,35 @@ export const LayerSchema = z.object({
 export type Layer = z.infer<typeof LayerSchema>;
 
 /**
+ * Referencia a un indicador de una fuente de datos abierta. Se descarga una vez (data.json del proyecto) y la
+ * composición lo dibuja con su fuente y licencia; nunca se escriben cifras a mano.
+ *  owid: indicator = slug del gráfico (ourworldindata.org/grapher/<slug>) · worldbank: código del indicador (NY.GDP.PCAP.CD)
+ *  entities: códigos ISO 3166-1 alfa-3 (MEX, USA) o agregados (OWID_WRL = mundo; WLD en World Bank)
+ */
+export const DataRefSchema = z.object({
+  provider: z.enum(['owid', 'worldbank']),
+  indicator: z.string().trim().min(2).max(120),
+  entities: z.array(z.string().trim().min(2).max(12)).min(1).max(6),
+  from: z.number().int().min(1700).max(2100).nullable().default(null),
+  to: z.number().int().min(1700).max(2100).nullable().default(null),
+});
+export type DataRef = z.infer<typeof DataRefSchema>;
+
+/** Datos ya descargados de una escena (en la línea de tiempo). */
+export interface SceneData {
+  provider: DataRef['provider'];
+  indicator: string;
+  title: string;
+  unit: string | null;
+  series: Array<{ code: string; name: string; points: Array<{ x: number; y: number }> }>;
+  /** Cita corta para el rótulo («Our World in Data · Banco Mundial (WDI)»). */
+  source: string;
+  sourceUrl: string;
+  license: string;
+  retrievedAt: string;
+}
+
+/**
  * Motivo persistente del concepto: un elemento que atraviesa todo el video en la franja superior
  * (contador, reloj, etiqueta, línea de progreso, puntos) y cambia de estado por escena.
  */
@@ -332,6 +365,8 @@ export const VisualSchema = z.object({
   source: z.string().max(80).nullable(),
   /** Búsqueda de imagen de stock en inglés (photo-focus). */
   assetQuery: z.string().max(60).nullable(),
+  /** Datos reales de una fuente abierta (line-chart, map; también bar-chart y counter): las cifras salen de aquí, no del guion. */
+  data: DataRefSchema.nullable().default(null),
 });
 export type Visual = z.infer<typeof VisualSchema>;
 
@@ -408,7 +443,7 @@ export const SceneSchema = z
     if (v.emphasis && !s.onScreenText.toLowerCase().includes(v.emphasis.toLowerCase())) issue('emphasis debe aparecer en onScreenText', ['visual', 'emphasis']);
     if (s.composition === 'counter' || s.composition === 'progress') {
       if (v.value === null) issue(`${s.composition} requiere value`, ['visual', 'value']);
-      if (!v.source) issue('Toda cifra necesita una fuente verificable (visual.source)', ['visual', 'source']);
+      if (!v.source && !v.data) issue('Toda cifra necesita una fuente verificable (visual.source o visual.data)', ['visual', 'source']);
       if (s.composition === 'progress' && v.value !== null && (v.value < 0 || v.value > 100)) issue('progress usa value entre 0 y 100', ['visual', 'value']);
     }
     const rule = ITEM_RULES[s.composition];
@@ -422,9 +457,10 @@ export const SceneSchema = z
     }
     if (v.series.length > 0) {
       if (v.series.length !== v.items.length) issue('series debe tener un valor por elemento', ['visual', 'series']);
-      if (!v.source) issue('Toda cifra necesita una fuente verificable (visual.source)', ['visual', 'source']);
+      if (!v.source && !v.data) issue('Toda cifra necesita una fuente verificable (visual.source o visual.data)', ['visual', 'source']);
     }
-    if (s.composition === 'bar-chart' && v.series.length === 0) issue('bar-chart requiere series', ['visual', 'series']);
+    if (s.composition === 'bar-chart' && v.series.length === 0 && !v.data) issue('bar-chart requiere series o data', ['visual', 'series']);
+    if ((s.composition === 'line-chart' || s.composition === 'map') && !v.data) issue(`${s.composition} requiere visual.data (fuente abierta: owid o worldbank)`, ['visual', 'data']);
     if (s.composition === 'split-screen' && (!v.label || v.label.split('|').length !== 2)) issue('split-screen requiere label con dos encabezados «A|B»', ['visual', 'label']);
     if (s.composition === 'end-card' && !v.label) issue('end-card requiere label (nombre de la marca)', ['visual', 'label']);
     if (s.composition === 'statement-close' && !v.label) issue('statement-close requiere label (nombre de la marca)', ['visual', 'label']);
@@ -498,6 +534,8 @@ export interface TimedScene {
   /** Ruta relativa (servidor local) de la imagen asignada, si hay. */
   /** `width`/`height` en px (si se conocen) permiten elegir sangre completa solo cuando la foto tiene resolución suficiente. */
   image: { file: string; credit: string; width?: number; height?: number } | null;
+  /** Datos abiertos de la escena (line-chart, map…), con su fuente y licencia. */
+  data?: SceneData | null;
 }
 
 export interface DirectorTimeline {

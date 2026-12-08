@@ -25,13 +25,30 @@ export interface StockAsset {
   pageUrl: string;
   files: StockFile[];
   license: string;
+  /** Miniatura pequeña del proveedor (solo para evaluar y mostrar resultados, nunca para el render). */
+  preview?: string;
+  /** Etiquetas del proveedor, en orden (la primera suele ser el tema principal). */
+  tags?: string[];
+  /** Señales de calidad que publica el proveedor. */
+  popularity?: { views: number; downloads: number; likes: number };
 }
 
 export interface SearchOptions {
   orientation: 'portrait' | 'landscape' | 'square';
   perPage: number;
   locale?: string;
+  /** Filtros opcionales del proveedor (Pixabay: category, editors_choice, order, min_width/min_height). */
+  category?: StockCategory | null;
+  editorsChoice?: boolean;
+  order?: 'popular' | 'latest';
+  minWidth?: number;
+  minHeight?: number;
+  /** Orientación de fotos en Pixabay. Por defecto horizontal (sin acceso completo las fotos llegan a 1280 px). */
+  photoOrientation?: 'horizontal' | 'vertical' | 'all';
 }
+
+export const STOCK_CATEGORIES = ['backgrounds', 'fashion', 'nature', 'science', 'education', 'feelings', 'health', 'people', 'religion', 'places', 'animals', 'industry', 'computer', 'food', 'sports', 'transportation', 'travel', 'buildings', 'business', 'music'] as const;
+export type StockCategory = (typeof STOCK_CATEGORIES)[number];
 
 export interface StockProvider {
   readonly name: string;

@@ -1,3 +1,4 @@
+import type { Scene } from '../../shared/storyboard';
 import crypto from 'node:crypto';
 import type { CompositionType, DirectorTimeline } from '../../shared/storyboard';
 
@@ -45,12 +46,14 @@ export function planSegments(t: DirectorTimeline, codeVersion: string | ((compos
       profile,
       frame: [t.format, t.width, t.height, t.fps, t.style, t.intensity, t.language, t.subtitles],
       length: to - from + 1,
-      scene: { ...ts.scene, durationSec: undefined, minDurationSec: undefined },
+      scene: hashScene(ts.scene),
       dur: ts.durationInFrames,
       overlapOut: ts.overlapOut,
       image: ts.image,
+      // Solo si hay datos: así no cambia el hash (ni se re-renderiza) ningún segmento existente
+      ...(ts.data ? { data: ts.data } : {}),
       variant: i % BACKDROP_VARIANTS,
-      prev: prev ? { scene: { ...prev.scene, durationSec: undefined, minDurationSec: undefined }, dur: prev.durationInFrames, overlapOut: prev.overlapOut, image: prev.image, variant: (i - 1) % BACKDROP_VARIANTS } : null,
+      prev: prev ? { scene: hashScene(prev.scene), dur: prev.durationInFrames, overlapOut: prev.overlapOut, image: prev.image, variant: (i - 1) % BACKDROP_VARIANTS } : null,
       words,
       // El motivo persistente se ve en todos los fotogramas
       motif: t.motif ?? null,
@@ -61,3 +64,8 @@ export function planSegments(t: DirectorTimeline, codeVersion: string | ((compos
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** Escena tal como entra en el hash del segmento. `visual.data` nulo (campo nuevo) se omite: la caché existente sigue valiendo. */
+function hashScene(s: Scene) {
+  return { ...s, durationSec: undefined, minDurationSec: undefined, visual: { ...s.visual, data: s.visual.data ?? undefined } };
+}

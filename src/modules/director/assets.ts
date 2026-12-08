@@ -1,11 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import type { Credit } from '../../shared/schemas';
-import type { Scene, VideoFormat } from '../../shared/storyboard';
+import type { Scene, Storyboard, VideoFormat } from '../../shared/storyboard';
+import { getDb } from '../database/db';
 import { download, recordUsage } from '../stock/engine';
 import { createStockProvider, PROVIDER_LABEL } from '../stock/factory';
 import type { StockAsset } from '../stock/provider';
+import { StockUnavailableError } from '../stock/provider';
+import { assignDiverse, type Candidate, type Judgement, type ScoreParts, type Scored, scoreCandidate } from '../stock/ranking';
 import { termMatches } from '../stock/relevance';
+import { visualSignals } from '../stock/visual-signals';
+import { ClaudeLLM, type CreativeLLM, hasAnthropicCredentials } from './llm';
+import { QUERY_FAMILIES, type SceneVisualBrief, visualBriefs } from './visual-brief';
 
 /**
  * Asset Manager — resuelve los recursos visuales que piden las escenas.
@@ -19,6 +26,31 @@ export interface SceneAsset {
   query: string;
   file: string; // relativo al directorio del proyecto
   credit: Credit;
+  /** Puntuación final (0–10) y motivo de la elección. */
+  score?: number;
+  why?: string;
+  /** Dirección visual de la escena (qué debe verse, fija o en movimiento, literal o metáfora). */
+  brief?: Pick<SceneVisualBrief, 'see' | 'need' | 'approach'>;
+  /** Alternativas evaluadas (las mejores), para revisar o sustituir la elección. */
+  candidates?: AssetCandidateInfo[];
+  /** Fijado a mano: nunca se reemplaza automáticamente. */
+  locked?: boolean;
+}
+
+export interface AssetCandidateInfo {
+  provider: string;
+  id: string;
+  preview?: string;
+  pageUrl: string;
+  author: string;
+  width: number;
+  height: number;
+  family: string;
+  query: string;
+  score: number;
+  parts: ScoreParts;
+  why: string;
+  rejected?: string;
 }
 
 /** Dimensiones de un JPEG o PNG leyendo solo la cabecera (sin dependencias). */
@@ -80,19 +112,73 @@ export function rankRelevant<T extends { description: string }>(results: T[], te
     .sort((x, y) => y.score - x.score);
 }
 
+/** Escenas que piden una foto de stock. */
+export function scenesNeedingAssets(scenes: Scene[]): Scene[] {
+  return scenes.filter((s) => (s.composition === 'photo-focus' || s.composition === 'collage' || s.composition === 'canvas' || s.layers.some((l) => l.type === 'image')) && s.visual.assetQuery);
+}
+
+/** Proporción (ancho/alto) del hueco de la foto: la capa image si la hay; si no, la tarjeta horizontal de photo-focus/collage. */
+function targetAspect(s: Scene, format: VideoFormat): number {
+  const img = s.layers.find((l) => l.type === 'image');
+  const area = format === '16:9' ? { w: 1700, h: 760 } : format === '1:1' ? { w: 920, h: 700 } : { w: 920, h: 1300 };
+  return img ? (img.w * area.w) / (img.h * area.h) : 1.4;
+}
+
+const JudgeSchema = z.object({
+  items: z.array(z.object({ key: z.string(), relevance: z.number(), composition: z.number(), reject: z.boolean(), note: z.string() })),
+});
+
+const JUDGE_SYSTEM = `You are a picture editor reviewing stock-photo candidates for scenes of a vertical explainer video.
+For each labelled image score:
+- relevance 0–10: does it show what the scene needs the audience to see (the brief), not merely share keywords? 10 = exactly the right shot, 5 = loosely related, 0 = wrong subject.
+- composition 0–10: clear subject, quality, light, room to crop to the given frame, not cluttered.
+- reject = true for: visible brand logos or readable text that would compete with the headline, watermarks, illustrations/3D renders when a photo is needed, a recognisable person used for a negative judgement, sensitive or misleading context.
+note: at most 8 words in Spanish, the main reason.`;
+
+/** Usos del recurso en otros proyectos (para no repetir siempre las mismas fotos). */
+function usedElsewhere(projectId: string) {
+  const stmt = getDb().prepare('SELECT COUNT(*) AS n FROM stock_usage WHERE provider = ? AND asset_id = ? AND project_id != ?');
+  return (c: Candidate) => Number((stmt.get(c.asset.provider, c.asset.id, projectId) as { n: number }).n);
+}
+
+function defaultLLM(): CreativeLLM | null {
+  if (process.env.DIRECTOR_LLM?.trim() === 'offline' || !hasAnthropicCredentials()) return null;
+  return new ClaudeLLM();
+}
+
+/**
+ * Asset Manager: para cada escena que pide foto
+ *  1. Dirección visual (visual-brief.json): qué debe verse y búsquedas literal / contexto / emoción / metáfora.
+ *  2. Búsqueda en el proveedor (con caché de 24 h y ritmo de peticiones) y filtro de pertinencia por etiquetas.
+ *  3. Miniaturas → huella perceptual y color; revisión visual opcional con Claude (relevancia, composición, descartes).
+ *  4. Puntuación (pertinencia, calidad, composición, encaje) y asignación con variedad en todo el video.
+ * Sin candidato que cumpla, la escena se compone sin foto (nunca con una imagen arbitraria).
+ * Se reutiliza lo ya elegido si la búsqueda no cambió (o si está fijado), salvo que se pida refrescar la escena.
+ */
 export async function resolveAssets(params: {
   projectId: string;
   projectDir: string;
   scenes: Scene[];
   format: VideoFormat;
   warn: (m: string) => void;
+  info?: (m: string) => void;
   /** Recursos ya resueltos en ejecuciones anteriores: se reutilizan si la búsqueda no cambió. */
   previous?: SceneAsset[];
+  storyboard?: Storyboard;
+  /** IA para la dirección visual y la revisión (por defecto Claude si hay credenciales; null = solo etiquetas). */
+  llm?: CreativeLLM | null;
+  /** Revisión visual de miniaturas con la IA (DIRECTOR_ASSET_VISION=off la desactiva). */
+  vision?: boolean;
+  /** Escenas que se vuelven a elegir aunque su búsqueda no haya cambiado (no afecta a las fijadas). */
+  refresh?: string[];
+  /** Elección manual por escena (id del recurso entre sus candidatos): se usa y queda fijada. */
+  pins?: Record<string, string>;
 }): Promise<SceneAsset[]> {
-  const all = params.scenes.filter((s) => (s.composition === 'photo-focus' || s.composition === 'collage' || s.composition === 'canvas') && s.visual.assetQuery);
+  const info = params.info ?? (() => {});
+  const all = scenesNeedingAssets(params.scenes);
   const reused: SceneAsset[] = [];
   const wanted = all.filter((s) => {
-    const prev = params.previous?.find((a) => a.sceneId === s.id && a.query === s.visual.assetQuery && fs.existsSync(path.join(params.projectDir, a.file)));
+    const prev = params.pins?.[s.id] ? undefined : params.previous?.find((a) => a.sceneId === s.id && fs.existsSync(path.join(params.projectDir, a.file)) && (a.locked || (a.query === s.visual.assetQuery && !params.refresh?.includes(s.id))));
     if (prev) reused.push(prev);
     return !prev;
   });
@@ -102,39 +188,163 @@ export async function resolveAssets(params: {
     params.warn(`Sin clave de ${PROVIDER_LABEL[provider.name] ?? provider.name}: las escenas con foto se componen sin imagen.`);
     return reused;
   }
-  const orientation = params.format === '16:9' ? 'landscape' : params.format === '1:1' ? 'square' : 'portrait';
-  const used = new Set<string>(reused.map((a) => `${a.credit.provider}:${a.credit.assetId}`));
-  const out: SceneAsset[] = [];
-  for (const scene of wanted) {
-    const query = scene.visual.assetQuery!;
-    const terms = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
+  const llm = params.llm === undefined ? defaultLLM() : params.llm;
+  const vision = (params.vision ?? process.env.DIRECTOR_ASSET_VISION?.trim() !== 'off') && !!llm;
+
+  // 1 · Dirección visual
+  let briefs = new Map<string, SceneVisualBrief>();
+  if (llm && params.storyboard) {
     try {
-      let results: StockAsset[] = await provider.searchPhotos(query, { orientation, perPage: 15 });
-      if (!results.length && orientation !== 'landscape') results = await provider.searchPhotos(query, { orientation: 'landscape', perPage: 15 });
-      const ranked = rankRelevant(
-        results.filter((a) => !used.has(`${a.provider}:${a.id}`)),
-        terms,
-      );
-      const pick = ranked
-        .map((c) => ({ ...c, file: [...c.a.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0] }))
-        .find((c) => c.file);
-      if (!pick) {
-        params.warn(`Sin foto pertinente para "${query}" (${scene.id}); se compone sin imagen.`);
-        continue;
-      }
-      const ext = path.extname(new URL(pick.file!.url).pathname) || '.jpg';
-      const rel = path.join('assets', `${pick.a.provider}-${pick.a.id}${ext}`);
-      const abs = path.join(params.projectDir, rel);
-      if (!fs.existsSync(abs)) await download(pick.file!.url, abs);
-      used.add(`${pick.a.provider}:${pick.a.id}`);
-      out.push({
-        sceneId: scene.id,
-        query,
-        file: rel,
-        credit: { provider: pick.a.provider, assetId: pick.a.id, kind: 'photo', author: pick.a.author, authorUrl: pick.a.authorUrl, sourceUrl: pick.a.pageUrl, license: pick.a.license },
-      });
+      briefs = await visualBriefs({ file: path.join(params.projectDir, 'visual-brief.json'), storyboard: params.storyboard, scenes: wanted, llm });
     } catch (e) {
-      params.warn(`Búsqueda de foto fallida para "${query}": ${(e as Error).message}`);
+      params.warn(`Dirección visual no disponible (${(e as Error).message}): se busca solo con la consulta del storyboard.`);
+    }
+  } else {
+    params.warn('Sin IA para la dirección visual: se busca solo con la consulta del storyboard y se elige por etiquetas, sin revisión visual.');
+  }
+  for (const b of briefs.values()) if (b.need === 'motion') info(`${b.sceneId}: la dirección visual pide movimiento; de momento el Director usa foto fija.`);
+
+  // 2 · Búsqueda y filtro de pertinencia
+  const pool = new Map<string, Candidate[]>();
+  let offline = false;
+  for (const scene of wanted) {
+    const brief = briefs.get(scene.id);
+    const fams = brief ? [brief.approach, ...QUERY_FAMILIES.filter((f) => f !== brief.approach)] : [];
+    const queries: Array<{ family: Candidate['family']; q: string }> = [{ family: 'base', q: scene.visual.assetQuery! }];
+    for (const f of fams) for (const q of brief!.queries[f]) if (!queries.some((x) => x.q === q)) queries.push({ family: f, q });
+    const merged = new Map<string, Candidate>();
+    for (const { family, q } of queries.slice(0, 6)) {
+      if (offline) break;
+      const terms = q.toLowerCase().split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
+      try {
+        const results = (await provider.searchPhotos(q, { orientation: 'landscape', perPage: 20 })).filter((a) => !brief?.avoid.length || !termMatches(a.description, brief.avoid).length);
+        for (const { a, score } of rankRelevant(results, terms)) {
+          const k = `${a.provider}:${a.id}`;
+          const prev = merged.get(k);
+          const coverage = terms.length ? termMatches(a.description, terms).length / terms.length : 0;
+          if (!prev || coverage > (prev.coverage ?? 0) || (coverage === prev.coverage && score > prev.tagScore)) merged.set(k, { asset: a, family, query: q, tagScore: score, coverage });
+        }
+      } catch (e) {
+        if (e instanceof StockUnavailableError) {
+          offline = true;
+          params.warn(`${PROVIDER_LABEL[provider.name] ?? provider.name}: ${e.message}`);
+        } else params.warn(`Búsqueda de foto fallida para "${q}" (${scene.id}): ${(e as Error).message}`);
+      }
+    }
+    // Lista corta: pertinencia por etiquetas + algo de popularidad, con resolución suficiente para la tarjeta
+    const short = [...merged.values()]
+      .filter((c) => c.asset.files.some((f) => f.width >= 900))
+      .sort((x, y) => (y.coverage ?? 0) - (x.coverage ?? 0) || y.tagScore - x.tagScore || (y.asset.popularity?.downloads ?? 0) - (x.asset.popularity?.downloads ?? 0))
+      .slice(0, 8);
+    pool.set(scene.id, short);
+  }
+
+  // 3 · Señales visuales y revisión
+  const jpegs = new Map<Candidate, Buffer>();
+  for (const list of pool.values())
+    for (const c of list) {
+      if (!c.asset.preview) continue;
+      try {
+        const sig = await visualSignals(`${c.asset.provider}-${c.asset.id}`, c.asset.preview);
+        c.hash = sig.hash;
+        c.color = sig.color;
+        jpegs.set(c, sig.jpeg);
+      } catch (e) {
+        info(`Miniatura no disponible (${c.asset.id}): ${(e as Error).message}`);
+      }
+    }
+  if (vision && jpegs.size) {
+    const entries = [...pool.entries()].flatMap(([sceneId, list]) => list.filter((c) => jpegs.has(c)).map((c, n) => ({ sceneId, c, key: `${sceneId}·${n + 1}` })));
+    for (let i = 0; i < entries.length; i += 36) {
+      const chunk = entries.slice(i, i + 36);
+      const ids = [...new Set(chunk.map((e) => e.sceneId))];
+      const user = ids
+        .map((id) => {
+          const s = wanted.find((x) => x.id === id)!;
+          const b = briefs.get(id);
+          const aspect = targetAspect(s, params.format);
+          return `Scene ${id}: narration «${s.narration}» · on screen «${s.onScreenText}»${b ? ` · the audience should see: ${b.see}` : ` · search: ${s.visual.assetQuery}`} · frame ${aspect >= 1 ? 'horizontal' : 'vertical'} ${aspect.toFixed(2)}:1. Candidates: ${chunk.filter((e) => e.sceneId === id).map((e) => e.key).join(', ')}`;
+        })
+        .join('\n');
+      try {
+        const r = await llm!.generate({ label: 'la revisión visual de fotos', system: JUDGE_SYSTEM, user, schema: JudgeSchema, effort: 'low', images: chunk.map((e) => ({ label: e.key, jpeg: jpegs.get(e.c)! })) });
+        for (const it of r.items) {
+          const e = chunk.find((x) => x.key === it.key);
+          if (e) e.c.judge = { relevance: Math.max(0, Math.min(10, it.relevance)), composition: Math.max(0, Math.min(10, it.composition)), reject: it.reject, note: it.note.slice(0, 80) } satisfies Judgement;
+        }
+      } catch (e) {
+        params.warn(`Revisión visual de fotos fallida (${(e as Error).message}): se elige por etiquetas.`);
+        break;
+      }
+    }
+  }
+
+  // 4 · Puntuación y asignación con variedad
+  const scored = [...pool.entries()].map(([sceneId, list]) => {
+    const s = wanted.find((x) => x.id === sceneId)!;
+    const maxTag = list.reduce((m, c) => Math.max(m, c.tagScore), 0);
+    const ctx = { maxTag, targetAspect: targetAspect(s, params.format), approach: briefs.get(sceneId)?.approach ?? null, minWidth: 900 };
+    return { sceneId, candidates: list.map((c) => scoreCandidate(c, ctx)).sort((x, y) => y.score - x.score) };
+  });
+  const fixed = reused.map((a) => ({ asset: { provider: a.credit.provider, id: a.credit.assetId, author: a.credit.author } as StockAsset, family: 'base' as const, query: a.query, tagScore: 0 }));
+  const pinned = new Map<string, { pick: Scored; adjusted: number; note: string | null }>();
+  for (const s of scored) {
+    const want = params.pins?.[s.sceneId];
+    if (!want) continue;
+    const c = s.candidates.find((x) => x.asset.id === want);
+    if (c) pinned.set(s.sceneId, { pick: c, adjusted: c.score, note: 'elegida a mano' });
+    else params.warn(`${s.sceneId}: el recurso ${want} no está entre sus candidatos; se elige automáticamente.`);
+  }
+  const picks = assignDiverse(
+    scored.filter((s) => !pinned.has(s.sceneId)),
+    { fixed: [...fixed, ...[...pinned.values()].map((p) => p.pick)], usedElsewhere: usedElsewhere(params.projectId) },
+  );
+  for (const [k, v] of pinned) picks.set(k, v);
+
+  const out: SceneAsset[] = [];
+  for (const { sceneId, candidates } of scored) {
+    const scene = wanted.find((x) => x.id === sceneId)!;
+    const brief = briefs.get(sceneId);
+    const chosen = picks.get(sceneId);
+    if (!chosen) {
+      params.warn(`Sin foto que cumpla para ${sceneId} («${brief?.see ?? scene.visual.assetQuery}»); se compone sin imagen.`);
+      continue;
+    }
+    const pick: Scored = chosen.pick;
+    const file = [...pick.asset.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0]!;
+    try {
+      const ext = path.extname(new URL(file.url).pathname) || '.jpg';
+      const rel = path.join('assets', `${pick.asset.provider}-${pick.asset.id}${ext}`);
+      const abs = path.join(params.projectDir, rel);
+      if (!fs.existsSync(abs)) await download(file.url, abs);
+      out.push({
+        sceneId,
+        query: scene.visual.assetQuery!,
+        file: rel,
+        credit: { provider: pick.asset.provider, assetId: pick.asset.id, kind: 'photo', author: pick.asset.author, authorUrl: pick.asset.authorUrl, sourceUrl: pick.asset.pageUrl, license: pick.asset.license },
+        score: Math.round(chosen.adjusted * 100) / 100,
+        why: pick.why + (chosen.note ? ` · ${chosen.note}` : ''),
+        brief: brief ? { see: brief.see, need: brief.need, approach: brief.approach } : undefined,
+        locked: pinned.has(sceneId) || undefined,
+        candidates: candidates.slice(0, 6).map((c) => ({
+          provider: c.asset.provider,
+          id: c.asset.id,
+          preview: c.asset.preview,
+          pageUrl: c.asset.pageUrl,
+          author: c.asset.author,
+          width: c.asset.width,
+          height: c.asset.height,
+          family: c.family,
+          query: c.query,
+          score: c.score,
+          parts: c.parts,
+          why: c.why,
+          rejected: c.judge?.reject ? c.judge.note || 'descartada en la revisión' : undefined,
+        })),
+      });
+      info(`${sceneId}: ${pick.asset.provider} ${pick.asset.id} (${chosen.adjusted.toFixed(1)}/10) — ${pick.why}`);
+    } catch (e) {
+      params.warn(`No se pudo descargar la foto de ${sceneId}: ${(e as Error).message}`);
     }
   }
   if (out.length) recordUsage(params.projectId, out.map((o) => ({ provider: o.credit.provider, assetId: o.credit.assetId, concept: o.sceneId })));

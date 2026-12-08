@@ -23,7 +23,44 @@ export const FONT_STACKS = {
   syne: "'Syne', 'Space Grotesk', Helvetica, sans-serif",
   spaceMono: "'Space Mono', 'JetBrains Mono', Menlo, monospace",
   unbounded: "'Unbounded', 'Space Grotesk', Helvetica, sans-serif",
+  // Ampliación tipográfica (todas OFL, autoalojadas desde @fontsource; ver EXTRA_FONTS)
+  instrumentSerif: "'Instrument Serif', Georgia, serif",
+  playfair: "'Playfair Display', Georgia, serif",
+  bodoni: "'Bodoni Moda', 'Playfair Display', Georgia, serif",
+  bricolage: "'Bricolage Grotesque', 'Inter', Helvetica, sans-serif",
+  dmSans: "'DM Sans', 'Inter', Helvetica, sans-serif",
+  manrope: "'Manrope', 'Inter', Helvetica, sans-serif",
+  bebas: "'Bebas Neue', 'Anton', 'Arial Narrow', sans-serif",
+  bigShoulders: "'Big Shoulders Display', 'Anton', 'Arial Narrow', sans-serif",
+  archivoBlack: "'Archivo Black', 'Inter', Helvetica, sans-serif",
+  plexMono: "'IBM Plex Mono', 'JetBrains Mono', Menlo, monospace",
+  courier: "'Courier Prime', 'Courier New', monospace",
+  nunito: "'Nunito', 'Inter', Helvetica, sans-serif",
+  caveat: "'Caveat', 'Comic Sans MS', cursive",
+  zillaSlab: "'Zilla Slab', Georgia, serif",
 } as const;
+
+/**
+ * Familias de la ampliación: paquete @fontsource, pesos que se copian a public/fonts (setup) y anchura media
+ * de carácter medida en sus WOFF (× 1,2 de margen, como las originales). Para pares tipográficos en direcciones
+ * (overrides.displayFont / textFont) y para el Art Director.
+ */
+export const EXTRA_FONTS: Array<{ key: keyof typeof FONT_STACKS; family: string; slug: string; weights: number[]; italics?: number[]; charEm: number; voice: string }> = [
+  { key: 'instrumentSerif', family: 'Instrument Serif', slug: 'instrument-serif', weights: [400], italics: [400], charEm: 0.41, voice: 'serif editorial estrecha y elegante (revista, moda, cultura)' },
+  { key: 'playfair', family: 'Playfair Display', slug: 'playfair-display', weights: [400, 700], italics: [400], charEm: 0.56, voice: 'serif de alto contraste clásica (lujo, historia, prestigio)' },
+  { key: 'bodoni', family: 'Bodoni Moda', slug: 'bodoni-moda', weights: [500, 800], charEm: 0.62, voice: 'didona de moda, contraste extremo (portada, lujo)' },
+  { key: 'bricolage', family: 'Bricolage Grotesque', slug: 'bricolage-grotesque', weights: [500, 800], charEm: 0.61, voice: 'grotesca con carácter, algo excéntrica (creativo, cultura, startups)' },
+  { key: 'dmSans', family: 'DM Sans', slug: 'dm-sans', weights: [400, 700], charEm: 0.61, voice: 'sans geométrica limpia (producto, tecnología, interfaz)' },
+  { key: 'manrope', family: 'Manrope', slug: 'manrope', weights: [500, 800], charEm: 0.61, voice: 'sans moderna semicondensada (fintech, SaaS, datos)' },
+  { key: 'bebas', family: 'Bebas Neue', slug: 'bebas-neue', weights: [400], charEm: 0.42, voice: 'condensada en mayúsculas de cartel (deporte, impacto, titulares)' },
+  { key: 'bigShoulders', family: 'Big Shoulders Display', slug: 'big-shoulders-display', weights: [600, 900], charEm: 0.48, voice: 'condensada industrial (urbano, fuerza, Chicago)' },
+  { key: 'archivoBlack', family: 'Archivo Black', slug: 'archivo-black', weights: [400], charEm: 0.68, voice: 'grotesca negrísima y ancha (brutalista, declaración)' },
+  { key: 'plexMono', family: 'IBM Plex Mono', slug: 'ibm-plex-mono', weights: [400, 700], charEm: 0.72, voice: 'monoespaciada técnica (código, datos, sistemas)' },
+  { key: 'courier', family: 'Courier Prime', slug: 'courier-prime', weights: [400, 700], charEm: 0.72, voice: 'máquina de escribir (expediente, guion, investigación)' },
+  { key: 'nunito', family: 'Nunito', slug: 'nunito', weights: [400, 800], charEm: 0.58, voice: 'sans redondeada amable (educación, salud, familia)' },
+  { key: 'caveat', family: 'Caveat', slug: 'caveat', weights: [500, 700], charEm: 0.42, voice: 'manuscrita de nota rápida (anotaciones, cercanía; solo acentos)' },
+  { key: 'zillaSlab', family: 'Zilla Slab', slug: 'zilla-slab', weights: [400, 700], charEm: 0.54, voice: 'egipcia con serifa de bloque (periodismo, oficio, prensa)' },
+];
 const F = FONT_STACKS;
 
 export const EXTENDED_STYLES: Record<string, StyleSystem> = {
