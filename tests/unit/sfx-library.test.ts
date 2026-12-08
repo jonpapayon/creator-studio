@@ -33,6 +33,17 @@ describe('biblioteca de efectos (fase C)', () => {
     expect(classifySfx('Whoosh/Wind_Loop_Strong.wav')).toBeNull();
     expect(classifySfx('Music_Stinger_Hit.wav')).toBeNull();
     expect(classifySfx('Footsteps_Concrete.wav')).toBeNull();
+    // Nombres reales del paquete Sonniss GDC 2026 (parte 9)
+    expect(classifySfx('UI Interaction Elements/Accept Boing Crunch.wav')?.kind).toBe('notify');
+    expect(classifySfx('UI Interaction Elements/Ting Coins.wav')?.kind).toBe('notify');
+    expect(classifySfx('System & UI Feedback Elements/Interface Deny Low Fat Dark.wav')?.kind).toBe('error');
+    expect(classifySfx('Interface & Infographics/Interface Percussion Snap.wav')?.kind).toBe('click');
+    expect(classifySfx('Ultra Transitions & Impacts/Woosh Sweep Slide Infographics Basic.wav')?.kind).toBe('whoosh');
+    expect(classifySfx('DSGNBass_Bass Drop & Downer Fast 16_344 Audio_Bass Drops & Downers.wav')?.kind).toBe('impact');
+    expect(classifySfx('TRNMisc_Pass By Train 41_SNDBTS_PB-TTC2.wav')).toBeNull();
+    expect(classifySfx('WOODImpt_Hit Blood Spill Splat Wood Impact_ESM_TDG.wav')).toBeNull();
+    expect(classifySfx('FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav')).toBeNull();
+    expect(classifySfx('ICEFric_Dry Ice Squeak Metal Animal Mouse Imitation Short 07_ESM_HDGM.wav')).toBeNull();
   });
 
   it('recorta silencio, limita duración e iguala la energía al efecto sintetizado', () => {
@@ -56,7 +67,7 @@ describe('biblioteca de efectos (fase C)', () => {
     };
     put('Whooshes/WHOOSH_Fast_Swish_01.wav', fakeSound(0.6, 0.2, 0.5, 1));
     put('Whooshes/WHOOSH_Fast_Swish_02.wav', fakeSound(0.6, 0.2, 0.5, 2)); // misma serie: se omite
-    put('Whooshes/WHOOSH_Airy_Pass_By.wav', fakeSound(0.9, 0.2, 0.3, 3));
+    put('Whooshes/WHOOSH_Airy_Soft.wav', fakeSound(0.9, 0.2, 0.3, 3));
     put('UI/UI_Click_Button_Soft.wav', fakeSound(0.05, 0.1, 0.6, 4));
     put('UI/UI_Notification_Chime.wav', fakeSound(0.4, 0.1, 0.4, 5));
     put('Ambience/AMB_Forest_Loop.wav', fakeSound(2, 0, 0.2, 6));

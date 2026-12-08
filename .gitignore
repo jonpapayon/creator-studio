@@ -18,6 +18,8 @@ library/music/*
 # Efectos importados (Sonniss: no se pueden redistribuir)
 library/sfx/*
 !library/sfx/.gitkeep
+# Paquetes originales de Sonniss (zips y extraídos): nunca en Git
+sonniss/
 models/
 vendor/
 bin/

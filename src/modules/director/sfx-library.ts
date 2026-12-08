@@ -24,19 +24,22 @@ export const SFX_KINDS: SfxKind[] = ['whoosh', 'pop', 'tick', 'notify', 'click',
 export const SFX_DIR = path.join(path.dirname(PATHS.musicLibrary), 'sfx');
 const FS = 48000;
 
-/** Palabras clave por tipo (nombre de archivo y carpetas). El primer patrón que coincide decide. */
+/** Palabras clave por tipo (nombre de archivo y carpetas; vocabulario de UI de Sonniss/UCS). El primer patrón que coincide decide. */
 const RULES: Array<{ kind: SfxKind; re: RegExp; min: number; max: number }> = [
-  { kind: 'error', re: /\b(error|denied|deny|fail(ed|ure)?|wrong|invalid|negative)\b/, min: 0.08, max: 1.0 },
-  { kind: 'notify', re: /\b(notif\w*|chime|ding|message|incoming|alert|bell ?ui|success|confirm\w*)\b/, min: 0.12, max: 1.2 },
+  { kind: 'error', re: /\b(error|errors|denied|deny|fail(ed|ure)?|wrong|invalid|negative|corrupted)\b/, min: 0.08, max: 1.0 },
+  { kind: 'notify', re: /\b(notif\w*|chime|ding|ting|ping|message|incoming|alert|success|confirm\w*|accept\w*|twinkle|arp|plucks?|kalimba|ringtone|game entry|reward|coins?)\b/, min: 0.12, max: 1.2 },
   { kind: 'rise', re: /\b(riser?s?|rising|uplifter|build ?ups?|swell|sweep ?up|tension rise)\b/, min: 0.8, max: 4 },
-  { kind: 'whoosh', re: /\b(whoosh\w*|swoosh\w*|swish\w*|whsh|swipe|pass ?bys?|passby|woosh\w*|air ?swing)\b/, min: 0.2, max: 1.6 },
-  { kind: 'impact', re: /\b(impacts?|hits?|thud|boom|slam|punch|stomp|braam|drop hit|sub ?drop)\b/, min: 0.25, max: 2.5 },
-  { kind: 'click', re: /\b(clicks?|button|tap|switch|toggle|keyboard key|mouse)\b/, min: 0.02, max: 0.5 },
+  { kind: 'whoosh', re: /\b(whoosh\w*|swoosh\w*|swish\w*|whsh|swipe|woosh\w*|air ?swing|transition sweep)\b/, min: 0.2, max: 1.0 },
+  { kind: 'impact', re: /\b(impacts?|hits?|thud|booms?|slam|stomp|braams?|bass drops?|downers?|drop hit|sub ?drop)\b/, min: 0.25, max: 1.6 },
+  { kind: 'click', re: /\b(clicks?|button|tap|switch|toggle|keyboard key|mouse click|snap)\b/, min: 0.02, max: 0.5 },
   { kind: 'tick', re: /\b(ticks?|tock|clock|metronome|ticking)\b/, min: 0.02, max: 0.5 },
-  { kind: 'pop', re: /\b(pops?|bubble|blip|plop|pluck ui)\b/, min: 0.03, max: 0.6 },
+  { kind: 'pop', re: /\b(pops?|bubble|blip|plop)\b/, min: 0.03, max: 0.6 },
 ];
-/** Lo que nunca es un efecto corto de interfaz/transición. */
-const EXCLUDE = /\b(loops?|ambien\w*|amb|atmos\w*|roomtone|room tone|music|musical|drone|dialog\w*|vo|vocal\w*|voice|speech|crowd|walla|footsteps?|rain|wind|traffic|forest|birds?|explosion|gun\w*|weapon\w*|scream\w*|gore)\b/;
+/**
+ * Lo que nunca es un efecto corto de interfaz/transición para un video explicativo: ambientes, música, voces,
+ * vehículos (sus «pass-by» no son barridos), violencia y terror, y archivos con varias tomas («x4», secuencias).
+ */
+const EXCLUDE = /\b(loops?|ambien\w*|amb|atmos\w*|roomtone|room tone|music|musical|drone|dialog\w*|vo|vocal\w*|voice|speech|crowd|walla|footsteps?|rain|wind|traffic|forest|birds?|explosion|gun\w*|weapon\w*|sword|scream\w*|gore|blood|monster|creature|alien|growl|horror|creepy|scare|zombie|undead|fight\w*|combat|punch\w*|train|subway|vehicle|motorcycle|car|cars|truck|engine|airplane|plane|passby|pass by|imitation|x ?\d|\d ?x|sequence|random)\b/;
 const AUDIO_EXT = /\.(wav|flac|mp3|aiff?|ogg)$/i;
 
 export interface SfxEntry {
