@@ -57,7 +57,7 @@ export const Collage: React.FC<{ scene: Scene; image: TimedScene['image'] }> = (
         }}
       >
         {image ? (
-          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: `scale(${1.06 + 0.04 * (frame / durationInFrames)})` }} />
+          <StyledImage src={`${baseUrl}${image.file}`} video={image.video} imgStyle={{ transform: `scale(${1.06 + 0.04 * (frame / durationInFrames)})` }} />
         ) : (
           <div style={{ width: '100%', height: '100%', background: `repeating-linear-gradient(${flip ? 45 : -45}deg, ${p.ink} 0 ${18 * u}px, ${p.primary} ${18 * u}px ${36 * u}px)`, opacity: 0.9 }} />
         )}

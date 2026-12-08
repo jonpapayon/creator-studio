@@ -33,7 +33,7 @@ const scene = (over: Omit<Partial<Scene>, 'visual'> & { visual?: Partial<Scene['
   purpose: null,
   staging: null,
   ...over,
-  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, ...over.visual },
+  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, media: null, ...over.visual },
 });
 
 describe('VideoRequest', () => {
@@ -81,7 +81,7 @@ describe('Validación del storyboard (Zod)', () => {
   });
   it('toStoryboard numera escenas y fuerza corte en la primera', () => {
     const sb = toStoryboard(req, { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab', hook: 'abc', title: 'T' }, [
-      { narration: 'Hola mundo azul.', onScreenText: 'Mundo azul', composition: 'kinetic-title', emphasis: ' ', items: [], series: [], inverted: false, layers: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, camera: 'push-in', transition: 'wipe', sfx: 'none' },
+      { narration: 'Hola mundo azul.', onScreenText: 'Mundo azul', composition: 'kinetic-title', emphasis: ' ', items: [], series: [], inverted: false, layers: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, media: null, camera: 'push-in', transition: 'wipe', sfx: 'none' },
     ]) as { scenes: Scene[] };
     expect(sb.scenes[0]).toMatchObject({ id: 's1', transition: 'cut', visual: { emphasis: null } });
   });
@@ -652,7 +652,7 @@ describe('Render incremental por componente', () => {
 });
 
 describe('Fase 1 — inteligencia creativa', () => {
-  const llmScene = (o: Record<string, unknown>) => ({ narration: 'Una frase de prueba con suficientes palabras para la escena.', onScreenText: 'Titular breve', composition: 'kinetic-title', emphasis: null, items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, inverted: false, camera: 'none', transition: 'cut', sfx: 'none', ...o });
+  const llmScene = (o: Record<string, unknown>) => ({ narration: 'Una frase de prueba con suficientes palabras para la escena.', onScreenText: 'Titular breve', composition: 'kinetic-title', emphasis: null, items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, media: null, inverted: false, camera: 'none', transition: 'cut', sfx: 'none', ...o });
   const brief = { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab', hook: 'abc', title: 'T' };
   const script = { beats: [1, 2, 3].map(() => ({ narration: 'Una frase de prueba con suficientes palabras para la escena.', purpose: 'explanation' as const })) };
 

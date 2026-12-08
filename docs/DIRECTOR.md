@@ -246,7 +246,11 @@ Flujo completo para agentes en la skill `.claude/skills/video-director/`; criter
 - Solo las dos primeras búsquedas de cada escena van a estas fuentes. Compiten en la misma puntuación con un máximo de 3 candidatos por escena. Los originales grandes se reducen a 2560 px con `sips`. Si un archivo ya no existe, se prueba el siguiente candidato válido.
 - **Atribución CC BY**: en pantalla «autor · CC BY 2.0 / openverse»; en `creditos.txt`, la atribución completa de Openverse (título, autor, licencia) con el enlace a la fuente.
 
-Pendiente (fase 4): video en el Director (tramo, recorte 9:16, velocidad) — la dirección visual ya marca qué escenas piden movimiento.
+**Video de stock** (`visual.media = 'video'`, en `photo-focus`, `collage` o una capa `image` de `canvas`; `null` = foto, como siempre):
+- Se busca en Pixabay Videos (≥ 1080 p, clips de 3 s o más) con la misma dirección visual, revisión de miniaturas, puntuación y variedad que las fotos. Openverse y NASA solo aportan fotos.
+- El clip se prepara con el ffmpeg de Remotion: arranca 0,4 s después del inicio (los fundidos de entrada de stock), dura hasta 14 s, va sin audio, a 30 fps, en H.264 con GOP corto y con el lado mayor ≤ 1920. Pesa unos 4–5 MB por clip y el original se borra. Se guarda en `assets/<proveedor>-video-<id>.mp4` y `assets.json` registra `kind`, tamaño y duración.
+- En el render, `StyledImage` aplica el mismo tratamiento del estilo (duotono, grano…) con `OffthreadVideo`. Si el clip es más corto que la escena se ralentiza hasta 0,6× y, si aun así no llega, se congela en el último fotograma. El crédito dice «Video: autor / proveedor».
+- Si una escena cambia entre foto y video, se vuelve a buscar. El control de calidad avisa si se pide video donde no hay hueco de imagen. Úsalo en 1–3 escenas: cada clip añade decodificación al render (Mac Intel, 8 GB).
 
 ## Datos abiertos, tipografía e iconos
 

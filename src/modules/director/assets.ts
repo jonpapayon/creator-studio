@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { ffmpeg } from '../../shared/exec';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
@@ -38,6 +39,11 @@ export interface SceneAsset {
   candidates?: AssetCandidateInfo[];
   /** Fijado a mano: nunca se reemplaza automáticamente. */
   locked?: boolean;
+  /** Video (clip preparado: recortado, sin audio, 30 fps). Ausente = foto. */
+  kind?: 'photo' | 'video';
+  width?: number;
+  height?: number;
+  durationSec?: number;
 }
 
 export interface AssetCandidateInfo {
@@ -183,7 +189,7 @@ export async function resolveAssets(params: {
   const all = scenesNeedingAssets(params.scenes);
   const reused: SceneAsset[] = [];
   const wanted = all.filter((s) => {
-    const prev = params.pins?.[s.id] ? undefined : params.previous?.find((a) => a.sceneId === s.id && fs.existsSync(path.join(params.projectDir, a.file)) && (a.locked || (a.query === s.visual.assetQuery && !params.refresh?.includes(s.id))));
+    const prev = params.pins?.[s.id] ? undefined : params.previous?.find((a) => a.sceneId === s.id && fs.existsSync(path.join(params.projectDir, a.file)) && (a.locked || (a.query === s.visual.assetQuery && (a.kind ?? 'photo') === (s.visual.media ?? 'photo') && !params.refresh?.includes(s.id))));
     if (prev) reused.push(prev);
     return !prev;
   });
@@ -213,7 +219,7 @@ export async function resolveAssets(params: {
     params.warn('Sin IA para la dirección visual: se busca solo con la consulta del storyboard y se elige por etiquetas, sin revisión visual.');
   }
   if (!vision && extras.some((x) => x.name === 'openverse')) info('Openverse se omite: solo se usa con revisión visual activa (no está curado).');
-  for (const b of briefs.values()) if (b.need === 'motion') info(`${b.sceneId}: la dirección visual pide movimiento; de momento el Director usa foto fija.`);
+  for (const b of briefs.values()) if (b.need === 'motion') if (all.find((s) => s.id === b.sceneId)?.visual.media !== 'video') info(`${b.sceneId}: la dirección visual pide movimiento; usa visual.media = 'video' para un clip.`);
 
   // 2 · Búsqueda y filtro de pertinencia
   const pool = new Map<string, Candidate[]>();
@@ -228,12 +234,16 @@ export async function resolveAssets(params: {
     // Fuentes abiertas: solo con las dos primeras búsquedas (base y familia principal), por ritmo y cuota anónima;
     // la NASA solo si el tema es suyo (espacio, Tierra desde arriba, clima, ciencia, aviación)
     const topicText = `${scene.visual.assetQuery} ${brief?.see ?? ''} ${queries.map((x) => x.q).join(' ')}`;
-    const sources = [provider, ...extras.filter((x) => (x.name !== 'nasa' || NASA_TOPICS.test(topicText) || brief?.category === 'science') && (x.name !== 'openverse' || vision))];
+    // Video: solo el proveedor principal (Openverse y NASA aportan fotos) y clips de al menos 3 s
+    const wantsVideo = scene.visual.media === 'video';
+    const sources = wantsVideo ? [provider] : [provider, ...extras.filter((x) => (x.name !== 'nasa' || NASA_TOPICS.test(topicText) || brief?.category === 'science') && (x.name !== 'openverse' || vision))];
     for (const [n, { family, q }] of queries.slice(0, 6).entries()) {
       const terms = q.toLowerCase().split(/\s+/).filter((t) => t.length > 2 && !STOP.has(t));
       // Las fuentes se consultan en paralelo (Openverse tarda varios segundos por búsqueda)
       const active = sources.filter((src) => !offline.has(src.name) && (src === provider || n <= 1));
-      const settled = await Promise.allSettled(active.map((src) => src.searchPhotos(q, { orientation: 'landscape', perPage: 20 })));
+      const settled = await Promise.allSettled(
+        active.map((src) => (wantsVideo ? src.searchVideos(q, { orientation: 'landscape', perPage: 20 }).then((r) => r.filter((a) => (a.duration ?? 0) >= 3)) : src.searchPhotos(q, { orientation: 'landscape', perPage: 20 }))),
+      );
       settled.forEach((r, i) => {
         const src = active[i]!;
         if (r.status === 'rejected') {
@@ -349,14 +359,17 @@ export async function resolveAssets(params: {
     let pick: Scored | null = null;
     let rel = '';
     let lastError = '';
+    let clip: { width: number; height: number; durationSec: number } | null = null;
     for (const t of tries) {
-      const file = [...t.asset.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0];
+      const isVideo = t.asset.kind === 'video';
+      const file = isVideo ? videoSource(t.asset.files) : [...t.asset.files].filter((f) => f.width >= 900).sort((x, y) => x.width - y.width)[0];
       if (!file) continue;
-      const ext = path.extname(new URL(file.url).pathname).toLowerCase() || '.jpg';
-      const r = path.join('assets', `${t.asset.provider}-${t.asset.id}${ext}`);
+      const ext = isVideo ? '.mp4' : path.extname(new URL(file.url).pathname).toLowerCase() || '.jpg';
+      const r = path.join('assets', `${t.asset.provider}-${isVideo ? 'video-' : ''}${t.asset.id}${ext}`);
       const abs = path.join(params.projectDir, r);
       try {
-        if (!fs.existsSync(abs)) {
+        if (isVideo) clip = await prepareClip(file, t.asset.duration ?? CLIP_MAX_SEC, abs);
+        else if (!fs.existsSync(abs)) {
           await download(file.url, abs);
           shrinkLarge(abs);
         }
@@ -370,7 +383,7 @@ export async function resolveAssets(params: {
       }
     }
     if (!pick) {
-      params.warn(`No se pudo descargar la foto de ${sceneId}: ${lastError || 'sin archivo utilizable'}`);
+      params.warn(`No se pudo descargar ${scene.visual.media === 'video' ? 'el video' : 'la foto'} de ${sceneId}: ${lastError || 'sin archivo utilizable'}`);
       continue;
     }
     if (pick !== first) chosen = { pick, adjusted: pick.score, note: 'alternativa: la elegida no se pudo descargar' };
@@ -379,7 +392,8 @@ export async function resolveAssets(params: {
         sceneId,
         query: scene.visual.assetQuery!,
         file: rel,
-        credit: { provider: pick.asset.provider, assetId: pick.asset.id, kind: 'photo', author: pick.asset.author, authorUrl: pick.asset.authorUrl, sourceUrl: pick.asset.pageUrl, license: pick.asset.license, ...(pick.asset.attribution ? { attribution: pick.asset.attribution } : {}) },
+        ...(clip ? { kind: 'video' as const, width: clip.width, height: clip.height, durationSec: clip.durationSec } : {}),
+        credit: { provider: pick.asset.provider, assetId: pick.asset.id, kind: clip ? 'video' : 'photo', author: pick.asset.author, authorUrl: pick.asset.authorUrl, sourceUrl: pick.asset.pageUrl, license: pick.asset.license, ...(pick.asset.attribution ? { attribution: pick.asset.attribution } : {}) },
         score: Math.round(chosen.adjusted * 100) / 100,
         why: pick.why + (chosen.note ? ` · ${chosen.note}` : ''),
         brief: brief ? { see: brief.see, need: brief.need, approach: brief.approach } : undefined,
@@ -429,4 +443,43 @@ function shrinkLarge(file: string, max = 2560): void {
 export function screenCredit(c: { author: string; provider: string; license: string; attribution?: string }): string {
   if (!c.attribution) return `${c.author} / ${c.provider}`;
   return `${c.author} · ${c.license.split(' — ')[0]} / ${c.provider}`;
+}
+
+/** Duración máxima de un clip preparado: ninguna escena del Director dura más (se ralentiza o congela si falta). */
+export const CLIP_MAX_SEC = 14;
+
+/** Archivo de origen de un video: el menor que llegue a 1080 en su lado corto (1920×1080); si no hay, el mayor. */
+export function videoSource<F extends { width: number; height: number }>(files: F[]): F | undefined {
+  const sorted = [...files].sort((a, b) => a.width * a.height - b.width * b.height);
+  return sorted.find((f) => Math.min(f.width, f.height) >= 1080) ?? sorted[sorted.length - 1];
+}
+
+/** Tamaño de salida de un clip: lado mayor ≤ 1920, dimensiones pares. */
+export function clipSize(w: number, h: number, maxSide = 1920): { width: number; height: number } {
+  const s = Math.min(1, maxSide / Math.max(w, h));
+  const even = (x: number) => Math.max(2, Math.round((x * s) / 2) * 2);
+  return { width: even(w), height: even(h) };
+}
+
+/**
+ * Prepara el clip para Remotion con su ffmpeg: salta el arranque (fundidos de entrada habituales en stock),
+ * recorta a CLIP_MAX_SEC, sin audio, 30 fps (-r: este ffmpeg no trae el filtro fps), H.264 con GOP corto (OffthreadVideo extrae fotogramas al azar
+ * sin decodificar segundos enteros) y lado mayor ≤ 1920. El original se descarga a la caché y se borra después.
+ */
+async function prepareClip(file: { url: string; width: number; height: number }, sourceSec: number, out: string): Promise<{ width: number; height: number; durationSec: number }> {
+  const start = sourceSec > 6 ? 0.4 : 0;
+  const durationSec = Math.round(Math.max(1, Math.min(CLIP_MAX_SEC, sourceSec - start - 0.1)) * 100) / 100;
+  const size = clipSize(file.width, file.height);
+  if (fs.existsSync(out)) return { ...size, durationSec };
+  const raw = path.join(path.dirname(out), `.raw-${path.basename(out)}`);
+  try {
+    await download(file.url, raw);
+    await ffmpeg(['-loglevel', 'error', '-ss', String(start), '-t', String(durationSec), '-i', raw, '-an', '-vf', `scale=${size.width}:${size.height},format=yuv420p`, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-g', '15', '-movflags', '+faststart', out]);
+  } catch (e) {
+    fs.rmSync(out, { force: true });
+    throw e;
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
+  return { ...size, durationSec };
 }

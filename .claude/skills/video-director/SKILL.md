@@ -35,6 +35,7 @@ Una escena por frase o golpe. Cada escena lleva:
   - `type: 'giant' | 'stack'`: en `kinetic-title`, la tipografía como imagen.
 - `transition: 'cut'` por defecto; 3–5 golpes (`flash`, `glitch`, `zoom`…) solo en los giros. `inverted` como mucho una de cada 4–5 escenas.
 - Cifras: con `visual.source`, o rotuladas como ejemplo. Si es una estadística pública (población, PIB, esperanza de vida, internet, CO2, inflación…), mejor datos reales con `visual.data` (OWID / Banco Mundial) en `line-chart`, `map`, `bar-chart` o `counter`.
+- Movimiento real: `visual.media: 'video'` en 1–3 escenas con foto (photo-focus, collage, capa image) cuando el gesto cuenta la historia (manos trabajando, un mostrador lleno). Revisa el clip en `qa/assets.html` y en los fotogramas.
 - Capas: cajas en fracciones del área libre; `enter.word` = la palabra de la narración que las hace entrar.
 
 Construye el storyboard con un script en el scratchpad que ejecute `StoryboardSchema.parse` + `checkQuality` (`src/shared/quality.ts`) e itera hasta que no haya avisos. Para crear el proyecto: `createDirectorProject(request)` + escribir `storyboard.json`. Patrón de Web Wizards en los `request.json` anteriores: voz ElevenLabs Nacho, `voiceSpeed` 1,15, `tempo` 1, `musicMode: 'synth'`, `subtitles: false`.

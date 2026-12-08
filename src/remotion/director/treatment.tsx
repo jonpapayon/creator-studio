@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { AbsoluteFill, Img, useCurrentFrame } from 'remotion';
+import { AbsoluteFill, Freeze, Img, OffthreadVideo, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { StyleSystem } from '../../shared/director-styles';
 import { useScene } from './kit';
 
@@ -83,12 +83,14 @@ const DuotoneFilter: React.FC<{ id: string; dark: string; light: string }> = ({ 
  * Imagen con el tratamiento del estilo de la escena. Ocupa su contenedor (como el `Img` que sustituye);
  * `imgStyle` lleva el encuadre y el movimiento (Ken Burns, parallax) de cada componente.
  */
-export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties }> = ({ src, imgStyle }) => {
+export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties; video?: { durationSec: number } | null }> = ({ src, imgStyle, video = null }) => {
   const { style, layout, index } = useScene();
   const id = safeId(useId());
   const u = layout.u;
   const p = style.palette;
   const t = style.image.treatment;
+  // Video: el mismo tratamiento sobre el clip; la segunda pasada de «print» se omite (dos decodificaciones del mismo clip)
+  const media = (st: React.CSSProperties, secondPass = false) => (video ? (secondPass ? null : <ClipVideo src={src} durationSec={video.durationSec} style={st} />) : <Img src={src} style={st} />);
   const base: React.CSSProperties = { width: '100%', height: '100%', objectFit: 'cover', filter: style.image.filter, ...imgStyle };
   const wrap: React.CSSProperties = { position: 'relative', width: '100%', height: '100%', overflow: 'hidden' };
   switch (t) {
@@ -97,14 +99,14 @@ export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties
       return (
         <div style={wrap}>
           <DuotoneFilter id={id} dark={dark} light={light} />
-          <Img src={src} style={{ ...base, filter: `${style.image.filter === 'none' ? '' : style.image.filter} url(#${id})`.trim() }} />
+          {media({ ...base, filter: `${style.image.filter === 'none' ? '' : style.image.filter} url(#${id})`.trim() })}
         </div>
       );
     }
     case 'halftone':
       return (
         <div style={wrap}>
-          <Img src={src} style={base} />
+          {media(base)}
           <AbsoluteFill style={{ backgroundImage: `radial-gradient(circle, transparent 38%, ${p.background} 41%)`, backgroundSize: `${7 * u}px ${7 * u}px`, opacity: 0.55, mixBlendMode: 'lighten' }} />
         </div>
       );
@@ -112,10 +114,10 @@ export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties
       // Impresión offset con registro desplazado: una segunda pasada en el color de señal, corrida unos píxeles
       return (
         <div style={wrap}>
-          <Img src={src} style={base} />
+          {media(base)}
           <AbsoluteFill style={{ mixBlendMode: 'multiply', opacity: 0.45, transform: `translate(${5 * u}px, ${-3 * u}px)` }}>
             <DuotoneFilter id={id} dark={p.primary} light="#ffffff" />
-            <Img src={src} style={{ ...base, filter: `url(#${id})` }} />
+            {media({ ...base, filter: `url(#${id})` }, true)}
           </AbsoluteFill>
           <AbsoluteFill style={{ backgroundImage: noiseSvg(0.9, 2, 0.5), backgroundSize: `${256 * u}px`, opacity: 0.35, mixBlendMode: 'multiply' }} />
         </div>
@@ -127,7 +129,7 @@ export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties
         <div style={{ ...wrap, overflow: 'visible' }}>
           <div style={{ position: 'absolute', inset: 0, padding: 12 * u, backgroundColor: '#FBF8F1', transform: `rotate(${rot}deg)`, boxShadow: `${6 * u}px ${9 * u}px 0 rgba(0,0,0,0.22)` }}>
             <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
-              <Img src={src} style={base} />
+              {media(base)}
             </div>
           </div>
           <div style={{ position: 'absolute', top: -14 * u, left: '38%', width: '24%', height: 34 * u, backgroundColor: `${p.accent}CC`, transform: `rotate(${-rot * 2}deg)` }} />
@@ -137,11 +139,30 @@ export const StyledImage: React.FC<{ src: string; imgStyle?: React.CSSProperties
     case 'grain':
       return (
         <div style={wrap}>
-          <Img src={src} style={base} />
+          {media(base)}
           <AbsoluteFill style={{ backgroundImage: noiseSvg(0.9, index % 5, 0.6), backgroundSize: `${256 * u}px`, opacity: 0.32, mixBlendMode: 'overlay' }} />
         </div>
       );
     default:
-      return <Img src={src} style={base} />;
+      return media(base);
   }
+};
+
+/**
+ * Clip de stock al ritmo de la escena: si el clip es más corto que la escena (más la transición de salida), se
+ * ralentiza hasta 0,6× y, si aun así no llega, se congela en su último fotograma. Siempre sin audio.
+ */
+const ClipVideo: React.FC<{ src: string; durationSec: number; style: React.CSSProperties }> = ({ src, durationSec, style }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { durationInFrames } = useScene();
+  const need = durationInFrames + 20;
+  const clipFrames = Math.max(1, Math.floor(durationSec * fps) - 2);
+  const rate = Math.min(1, Math.max(0.6, clipFrames / need));
+  const last = Math.floor(clipFrames / rate) - 1;
+  return (
+    <Freeze frame={last} active={frame > last}>
+      <OffthreadVideo src={src} muted playbackRate={rate} style={style} />
+    </Freeze>
+  );
 };

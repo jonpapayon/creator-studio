@@ -184,7 +184,7 @@ const LayerItem: React.FC<{ layer: Layer; index: number; at: number; box: Box; i
       // La foto de la escena (assetQuery, resuelta por el Asset Manager); sin foto pertinente, bloque rayado
       return (
         <div style={{ ...wrap, overflow: 'hidden', border: outline ? `${5 * u}px solid ${p.ink}` : 'none', background: `repeating-linear-gradient(45deg, ${p.ink} 0 ${14 * u}px, ${p.primary} ${14 * u}px ${28 * u}px)` }}>
-          {image && <StyledImage src={`${baseUrl}${image.file}`} />}
+          {image && <StyledImage src={`${baseUrl}${image.file}`} video={image.video} />}
         </div>
       );
     default:

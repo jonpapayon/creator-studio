@@ -27,7 +27,7 @@ const scene = (id: string, over: Partial<Scene> = {}): Scene => ({
   look: null,
   purpose: null,
   staging: null,
-  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null },
+  visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, data: null, media: null },
   ...over,
 });
 

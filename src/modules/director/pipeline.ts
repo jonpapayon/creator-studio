@@ -233,7 +233,14 @@ export async function prepareTimeline(o: {
   writeJson(p.assets, assets);
   // Datos abiertos (OWID, Banco Mundial): una vez por referencia, guardados en data.json
   const sceneData = await resolveSceneData({ projectDir: p.dir, scenes: storyboard.scenes, lang: request.language, warn });
-  const images = new Map(assets.map((a) => [a.sceneId, { file: a.file, credit: screenCredit(a.credit), ...(imageSize(path.join(p.dir, a.file)) ?? {}) }]));
+  const images = new Map(
+    assets.map((a) => [
+      a.sceneId,
+      a.kind === 'video'
+        ? { file: a.file, credit: screenCredit(a.credit), width: a.width, height: a.height, video: { durationSec: a.durationSec ?? 0 } }
+        : { file: a.file, credit: screenCredit(a.credit), ...(imageSize(path.join(p.dir, a.file)) ?? {}) },
+    ]),
+  );
 
   // Línea de tiempo + pista de voz (con SFX)
   const built = buildTimeline({ request, storyboard, audio, images, data: sceneData });

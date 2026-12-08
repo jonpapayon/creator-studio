@@ -1,10 +1,11 @@
+import type { TimedScene } from '../../../shared/storyboard';
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { displayType, Emphasis, labelType, lerp, progress, useAmp, useEnter, useScene } from '../kit';
 import { StyledImage } from '../treatment';
 import { KineticTitle } from './KineticTitle';
 
-type Image = { file: string; credit: string; width?: number; height?: number };
+type Image = NonNullable<TimedScene['image']>;
 
 /**
  * Photo focus. Tratamiento de imagen según el estilo:
@@ -69,7 +70,7 @@ const FramedPhoto: React.FC<{ text: string; emphasis: string | null; image: Imag
           ...frameStyle,
         }}
       >
-        <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: `scale(${1.14 - 0.1 * t}) translateX(${(t - 0.5) * 3}%)` }} />
+        <StyledImage src={`${baseUrl}${image.file}`} video={image.video} imgStyle={{ transform: `scale(${1.14 - 0.1 * t}) translateX(${(t - 0.5) * 3}%)` }} />
         {kind === 'hud' && (
           <>
             <AbsoluteFill style={{ backgroundColor: p.primary, mixBlendMode: 'color', opacity: 0.22 }} />
@@ -79,9 +80,9 @@ const FramedPhoto: React.FC<{ text: string; emphasis: string | null; image: Imag
           </>
         )}
         {kind === 'hard' ? (
-          <div style={{ position: 'absolute', left: 0, bottom: 0, padding: `${6 * u}px ${12 * u}px`, backgroundColor: p.ink, ...labelType(style, 20 * u), color: p.background }}>Foto: {image.credit}</div>
+          <div style={{ position: 'absolute', left: 0, bottom: 0, padding: `${6 * u}px ${12 * u}px`, backgroundColor: p.ink, ...labelType(style, 20 * u), color: p.background }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
         ) : (
-          <div style={{ position: 'absolute', right: 18 * u, bottom: 14 * u, ...labelType(style, 20 * u), color: '#fff', textShadow: '0 1px 4px rgba(0,0,0,0.6)', opacity: 0.85 }}>Foto: {image.credit}</div>
+          <div style={{ position: 'absolute', right: 18 * u, bottom: 14 * u, ...labelType(style, 20 * u), color: '#fff', textShadow: '0 1px 4px rgba(0,0,0,0.6)', opacity: 0.85 }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
         )}
       </div>
       <div style={headStyle}>
@@ -128,12 +129,12 @@ const BleedPhoto: React.FC<{ text: string; emphasis: string | null; image: Image
             WebkitMaskImage: 'linear-gradient(180deg, transparent 0%, #000 16%, #000 62%, transparent 100%)',
           }}
         >
-          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: kenBurns }} />
+          <StyledImage src={`${baseUrl}${image.file}`} video={image.video} imgStyle={{ transform: kenBurns }} />
         </div>
       ) : (
         /* Margen del 6 % para que la deriva de cámara nunca deje ver el borde */
         <div style={{ position: 'absolute', left: -width * 0.03, top: -height * 0.03, width: width * 1.06, height: height * 1.06, overflow: 'hidden', opacity: reveal }}>
-          <StyledImage src={`${baseUrl}${image.file}`} imgStyle={{ transform: kenBurns }} />
+          <StyledImage src={`${baseUrl}${image.file}`} video={image.video} imgStyle={{ transform: kenBurns }} />
           <AbsoluteFill style={{ background: shade }} />
         </div>
       )}
@@ -158,7 +159,7 @@ const BleedPhoto: React.FC<{ text: string; emphasis: string | null; image: Image
         </div>
       </div>
       {/* Crédito arriba a la izquierda (desplazado del punto de acento del fondo): arriba a la derecha vive el motivo */}
-      <div style={{ position: 'absolute', left: content.x + 40 * u, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>Foto: {image.credit}</div>
+      <div style={{ position: 'absolute', left: content.x + 40 * u, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>{image.video ? 'Video' : 'Foto'}: {image.credit}</div>
     </>
   );
 };

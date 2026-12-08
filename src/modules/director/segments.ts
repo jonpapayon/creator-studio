@@ -65,7 +65,7 @@ export function planSegments(t: DirectorTimeline, codeVersion: string | ((compos
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** Escena tal como entra en el hash del segmento. `visual.data` nulo (campo nuevo) se omite: la caché existente sigue valiendo. */
+/** Escena tal como entra en el hash del segmento. `visual.data` y `visual.media` nulos (campos nuevos) se omiten: la caché existente sigue valiendo. */
 function hashScene(s: Scene) {
-  return { ...s, durationSec: undefined, minDurationSec: undefined, visual: { ...s.visual, data: s.visual.data ?? undefined } };
+  return { ...s, durationSec: undefined, minDurationSec: undefined, visual: { ...s.visual, data: s.visual.data ?? undefined, media: s.visual.media ?? undefined } };
 }

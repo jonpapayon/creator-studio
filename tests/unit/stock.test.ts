@@ -333,3 +333,31 @@ describe('Fuentes abiertas: Openverse y NASA (fase D)', () => {
     expect(extraStockProviders('none')).toEqual([]);
   });
 });
+
+describe('Video de stock en el Director (fase E)', () => {
+  it('elige el archivo 1080p (no el 4K) y calcula un tamaño de clip par ≤ 1920', async () => {
+    const { videoSource, clipSize } = await import('../../src/modules/director/assets');
+    const files = [
+      { url: 't', width: 640, height: 360 },
+      { url: 'm', width: 1920, height: 1080 },
+      { url: 'l', width: 3840, height: 2160 },
+    ];
+    expect(videoSource(files)?.url).toBe('m');
+    expect(videoSource([{ url: 's', width: 1280, height: 720 }])?.url).toBe('s');
+    expect(clipSize(3840, 2160)).toEqual({ width: 1920, height: 1080 });
+    expect(clipSize(1080, 1920)).toEqual({ width: 1080, height: 1920 });
+    expect(clipSize(1281, 721)).toEqual({ width: 1282, height: 722 });
+  });
+
+  it('visual.media es opcional (null = foto) y el control de calidad avisa si no hay hueco de imagen', async () => {
+    const { SceneSchema } = await import('../../src/shared/storyboard');
+    const { checkQuality } = await import('../../src/shared/quality');
+    const base = { id: 's1', durationSec: 4, narration: 'Servimos café.', onScreenText: 'Café', camera: 'none', transition: 'cut', sfx: 'none' };
+    const visual = { emphasis: null, items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: 'barista pouring coffee' };
+    expect(SceneSchema.parse({ ...base, composition: 'photo-focus', visual }).visual.media).toBeNull();
+    const bad = SceneSchema.parse({ ...base, composition: 'kinetic-title', visual: { ...visual, media: 'video' } });
+    const ok = SceneSchema.parse({ ...base, id: 's2', composition: 'photo-focus', visual: { ...visual, media: 'video' } });
+    const issues = checkQuality({ scenes: [bad, ok] } as never, { format: '9:16', language: 'es' }).issues.filter((i) => i.check === 'media');
+    expect(issues.map((i) => i.sceneId)).toEqual(['s1']);
+  });
+});

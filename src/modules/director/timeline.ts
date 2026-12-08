@@ -2,7 +2,7 @@ import { resolveTransition } from '../../shared/director-styles';
 import { resolveStoryboardStyles } from './style-registry';
 import { FORMATS, type DirectorTimeline, type Storyboard, type TimedWord, type VideoRequest } from '../../shared/storyboard';
 import { LEAD_IN, SCENE_GAP, TAIL } from './creative/budget';
-import type { SceneData } from '../../shared/storyboard';
+import type { SceneData, TimedScene } from '../../shared/storyboard';
 import { applySceneData } from '../data';
 
 export const FPS = 30;
@@ -38,7 +38,7 @@ export function buildTimeline(params: {
   request: VideoRequest;
   storyboard: Storyboard;
   audio: SceneAudio[];
-  images: Map<string, { file: string; credit: string }>;
+  images: Map<string, NonNullable<TimedScene['image']>>;
   /** Datos abiertos por escena (data.json); las escenas sin datos no cambian. */
   data?: Map<string, SceneData>;
 }): BuiltTimeline {

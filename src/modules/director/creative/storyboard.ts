@@ -42,6 +42,11 @@ const LlmSceneSchema = z.object({
   label: z.string().nullable().describe('Counter/progress caption; chat closing system line; split-screen headers "A|B"; calendar reminder text; flow hub name; end-card brand name'),
   source: z.string().nullable().describe('Verifiable source for any figure (organisation + year), else null'),
   assetQuery: z.string().nullable().describe('English stock-photo search, 2–4 concrete nouns, for photo-focus only'),
+  media: z
+    .enum(['photo', 'video'])
+    .nullable()
+    .optional()
+    .describe('For scenes with a stock image (photo-focus, collage, canvas image layer): "video" when real motion tells the story better (hands at work, traffic, a busy counter, pouring coffee); otherwise photo/null. Use video in at most 1–3 scenes.'),
   data: z
     .object({
       provider: z.enum(['owid', 'worldbank']),
@@ -321,6 +326,7 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
           label: nullIfBlank(s.label),
           source: nullIfBlank(s.source),
           assetQuery: nullIfBlank(s.assetQuery),
+          media: s.media === 'video' ? 'video' : null,
           data: s.data ? (DataRefSchema.safeParse({ ...s.data, from: s.data.from ?? null, to: s.data.to ?? null }).data ?? null) : null,
         },
         camera: s.camera,

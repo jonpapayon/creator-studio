@@ -10,7 +10,7 @@ import type { CompositionType, DirectorTimeline, Scene, Storyboard } from './sto
 export type QualityLevel = 'error' | 'warn' | 'info';
 export interface QualityIssue {
   level: QualityLevel;
-  check: 'legibility' | 'contrast' | 'spelling' | 'sync' | 'pacing' | 'variety' | 'duration' | 'data';
+  check: 'legibility' | 'contrast' | 'spelling' | 'sync' | 'pacing' | 'variety' | 'duration' | 'data' | 'media';
   sceneId: string | null;
   message: string;
 }
@@ -176,6 +176,10 @@ export function checkQuality(sb: Storyboard, opts: { format: '9:16' | '1:1' | '1
     issues.push(...spellingIssues(s.narration, `Escena ${n} (narración)`, id, opts.language));
     s.visual.items.forEach((it, k) => issues.push(...spellingIssues(it.replace(/^(>|✕|x|\?)\s+/i, ''), `Escena ${n} (elemento ${k + 1})`, id, opts.language)));
     if (s.visual.label) issues.push(...spellingIssues(s.visual.label, `Escena ${n} (rótulo)`, id, opts.language));
+    // Video pedido donde no hay hueco de imagen
+    if (s.visual.media === 'video' && !(s.composition === 'photo-focus' || s.composition === 'collage' || (s.layers ?? []).some((l) => l.type === 'image')))
+      issues.push({ level: 'warn', check: 'media', sceneId: id, message: `Escena ${n}: visual.media = video, pero ${s.composition} no muestra imagen (usa photo-focus, collage o una capa image).` });
+    else if (s.visual.media === 'video' && !s.visual.assetQuery) issues.push({ level: 'warn', check: 'media', sceneId: id, message: `Escena ${n}: visual.media = video sin assetQuery.` });
     // Cifras sin fuente fuera de contadores/gráficos: deben ser ejemplos rotulados como tales o llevar fuente
     const DATA_EXEMPT: CompositionType[] = ['counter', 'progress', 'bar-chart', 'line-chart', 'map', 'query', 'calendar', 'timeline', 'chat'];
     const textWithNumbers = [s.onScreenText, ...s.visual.items, s.visual.label ?? ''].find((t) => /\d+\s?%|\$\s?\d|\d[\d.,]*\s?(millones|mil|veces|x\b)|\b\d{2,}\b/i.test(t));
