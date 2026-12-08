@@ -12,10 +12,13 @@
     "process": "node --import tsx src/cli/process.ts",
     "process:watch": "node --import tsx src/cli/watch.ts",
     "director": "node --import tsx src/cli/director.ts",
+    "director:treatment": "node --import tsx scripts/director-treatment.ts",
     "setup:voice": "node --import tsx scripts/setup-voice.ts",
     "app": "node --import tsx src/app/server/index.ts",
     "app:build": "vite build",
     "studio": "remotion studio src/remotion/index.ts",
+    "qa:frames": "node --import tsx scripts/qa-frames.ts",
+    "qa:studio": "node --import tsx scripts/qa-studio.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts"

@@ -76,7 +76,7 @@ export const Notifications: React.FC<{ scene: Scene; lang: 'es' | 'en' }> = ({ s
                   <span>{app}</span>
                   <span>{lang === 'es' ? 'ahora' : 'now'}</span>
                 </div>
-                <div style={{ ...bodyType(style, 38 * u), marginTop: 6 * u, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{msg}</div>
+                <div style={{ ...bodyType(style, 38 * u), marginTop: 6 * u, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', lineHeight: 1.15 }}>{msg}</div>
               </div>
             </div>
           );

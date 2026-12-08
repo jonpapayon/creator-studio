@@ -54,8 +54,9 @@ export const InfoCard: React.FC<{ label: string; style: StyleSystem; u: number; 
     case 'chat':
       body = (
         <>
-          <div style={{ alignSelf: 'flex-start', backgroundColor: p.background, padding: `${8 * u}px ${12 * u}px`, fontSize: 22 * u, fontFamily: style.fonts.text, border: outline ? `${3 * u}px solid ${p.ink}` : 'none' }}>¿Tienen lugar mañana?</div>
-          <div style={{ alignSelf: 'flex-end', marginTop: 8 * u, backgroundColor: p.primary, color: p.onPrimary, padding: `${8 * u}px ${12 * u}px`, fontSize: 22 * u, fontFamily: style.fonts.text }}>Sí, a las 11</div>
+          <div style={{ alignSelf: 'flex-start', backgroundColor: p.background, padding: `${8 * u}px ${12 * u}px`, fontSize: 22 * u, fontFamily: style.fonts.text, border: outline ? `${3 * u}px solid ${p.ink}` : 'none', width: '62%', height: 30 * u, boxSizing: 'border-box' }} />
+          {/* Burbujas sin texto: la tarjeta sugiere una conversación sin inventar frases que contradigan la narración */}
+          <div style={{ alignSelf: 'flex-end', marginTop: 8 * u, backgroundColor: p.primary, width: '44%', height: 30 * u }} />
         </>
       );
       break;

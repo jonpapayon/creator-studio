@@ -99,9 +99,11 @@ export const DataConverge: React.FC<{ scene: Scene }> = ({ scene }) => {
       <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 200 * u, width: content.w, ...displayType(style, headSize), lineHeight: Math.max(1, style.type.lineHeight), opacity: progress(frame, lock, lock + 8), transform: `translateY(${lerp(progress(frame, lock, lock + 8), 30 * u, 0)}px)` }}>
         <Emphasis text={scene.onScreenText} emphasis={scene.visual.emphasis} />
       </div>
-      <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 262 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 30 * u }}>
-        <span>FUENTES {String(n).padStart(2, '0')}</span>
-        <span style={{ color: p.primary }}>CONECTADAS {String(plan.frames.filter((f) => frame >= f).length).padStart(2, '0')}</span>
+      <div style={{ position: 'absolute', left: content.x, top: content.y + content.h - 262 * u, ...labelType(style, 24 * u), color: p.ink, display: 'flex', gap: 10 * u }}>
+        {/* Progreso sin palabras: un punto por elemento que se enciende al conectarse (sin rótulos inventados) */}
+        {Array.from({ length: n }, (_, k) => (
+          <span key={k} style={{ width: 16 * u, height: 16 * u, borderRadius: style.radius ? '50%' : 0, border: `${2 * u}px solid ${p.ink}`, backgroundColor: frame >= plan.frames[k]! ? p.primary : 'transparent' }} />
+        ))}
       </div>
     </>
   );

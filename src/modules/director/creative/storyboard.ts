@@ -19,7 +19,7 @@ import { LANGUAGE_NAME, WORDS_PER_SEC, countWords } from './budget';
 import { DIRECTOR_SYSTEM, type CreativeBrief } from './director';
 import { conceptBrief } from './concept';
 import { checkQuality, minSceneSec } from '../../../shared/quality';
-import { ITEM_RULES } from '../../../shared/storyboard';
+import { ITEM_RULES, StagingSchema } from '../../../shared/storyboard';
 import type { Script } from './script';
 
 /**
@@ -46,6 +46,18 @@ const LlmSceneSchema = z.object({
   camera: CameraSchema,
   transition: TransitionSchema.describe('Transition INTO this scene'),
   sfx: SfxSchema,
+  purpose: z.string().nullable().optional().describe('What this scene does for the story, in one short sentence (e.g. "turn: the cost is ours")'),
+  staging: z
+    .object({
+      backdrop: z.enum(['auto', 'full', 'quiet', 'off']).optional().describe('off = plain background for a clean, still beat; quiet = faint decoration; auto = default'),
+      anchor: z.enum(['top', 'center', 'bottom']).optional().describe('Vertical placement of the block in 9:16; vary it so frames do not all share the same top-heavy layout'),
+      headline: z.enum(['show', 'none']).optional().describe('none = the visual speaks alone (only for strongly visual scenes)'),
+      hold: z.boolean().optional().describe('true = deliberate stillness: no camera move (use after a fast burst)'),
+      type: z.enum(['style', 'giant', 'stack']).optional().describe('kinetic-title only: giant = key word full-bleed poster; stack = one word per line; style = default'),
+    })
+    .nullable()
+    .optional()
+    .describe('Per-scene staging; null for defaults'),
   look: z.string().nullable().optional().describe('Secondary style id for THIS scene (only one of the direction\'s looks, when listed), else null'),
   layers: z.array(LayerSchema).describe('Free-composition layers: the whole scene for "canvas"; for other components only small decorative layers (badge, icon, shape, particles) in empty margins. Empty array if not needed'),
 });
@@ -284,6 +296,8 @@ export function toStoryboard(req: VideoRequest, brief: CreativeBrief, scenes: Ll
         composition: s.composition,
         inverted: s.inverted ?? false,
         look: s.look && (req.direction?.looks ?? []).includes(s.look) ? s.look : null,
+        purpose: s.purpose?.trim().slice(0, 200) || null,
+        staging: s.staging ? StagingSchema.parse(s.staging) : null,
         visual: {
           emphasis: nullIfBlank(s.emphasis),
           items: s.items.map((x) => x.trim()).filter(Boolean),

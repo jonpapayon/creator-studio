@@ -157,7 +157,8 @@ const BleedPhoto: React.FC<{ text: string; emphasis: string | null; image: Image
           <Emphasis text={text} emphasis={emphasis} />
         </div>
       </div>
-      <div style={{ position: 'absolute', right: width - content.x - content.w, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>Foto: {image.credit}</div>
+      {/* Crédito arriba a la izquierda (desplazado del punto de acento del fondo): arriba a la derecha vive el motivo */}
+      <div style={{ position: 'absolute', left: content.x + 40 * u, top: content.y - 60 * u, ...labelType(style, 20 * u), color: p.ink, textShadow: '0 1px 4px rgba(0,0,0,0.8)', opacity: 0.75 * head }}>Foto: {image.credit}</div>
     </>
   );
 };

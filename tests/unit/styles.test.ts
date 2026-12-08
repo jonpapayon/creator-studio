@@ -25,6 +25,8 @@ const scene = (id: string, over: Partial<Scene> = {}): Scene => ({
   voiceTake: 0,
   voiceSegments: [],
   look: null,
+  purpose: null,
+  staging: null,
   visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null },
   ...over,
 });

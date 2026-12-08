@@ -30,6 +30,8 @@ const scene = (over: Omit<Partial<Scene>, 'visual'> & { visual?: Partial<Scene['
   voiceTake: 0,
   voiceSegments: [],
   look: null,
+  purpose: null,
+  staging: null,
   ...over,
   visual: { emphasis: 'azul', items: [], series: [], value: null, prefix: null, suffix: null, label: null, source: null, assetQuery: null, ...over.visual },
 });
@@ -775,5 +777,29 @@ describe('Control de pronunciación', () => {
     expect(chunks.join(' ')).toBe(long);
     for (const c of chunks) expect(c.split(/\s+/).length).toBeLessThanOrEqual(34);
     expect(ChatterboxProvider.chunks('Frase corta de prueba.')).toEqual(['Frase corta de prueba.']);
+  });
+});
+
+describe('Storyboard primero y puesta en escena', () => {
+  const base = { version: 1, title: 'T', brief: { objective: 'abc', audience: 'abc', keyMessage: 'abc', tone: 'ab' }, hook: 'abc', style: 'experimental' } as const;
+  const legacy = (s: Scene) => {
+    const { purpose: _p, staging: _s, ...rest } = s;
+    return rest;
+  };
+  it('los storyboards anteriores (sin treatment, purpose ni staging) siguen siendo válidos', () => {
+    const sb = StoryboardSchema.parse({ ...base, scenes: [legacy(scene({ id: 's1' })), legacy(scene({ id: 's2', composition: 'checklist', visual: { items: ['a', 'b'] } })), legacy(scene({ id: 's3' }))] });
+    expect(sb.treatment).toBeNull();
+    expect(sb.scenes[0]!.purpose).toBeNull();
+    expect(sb.scenes[0]!.staging).toBeNull();
+  });
+  it('staging completa los valores por defecto y rechaza valores desconocidos', () => {
+    const sb = StoryboardSchema.parse({
+      ...base,
+      treatment: { idea: 'La fricción cuesta ventas', hook: 'Pierdes dinero sin saberlo', concept: 'El camino del cliente con obstáculos' },
+      scenes: [scene({ id: 's1', staging: { anchor: 'bottom' } as never }), scene({ id: 's2', composition: 'checklist', visual: { items: ['a', 'b'] } }), scene({ id: 's3' })],
+    });
+    expect(sb.scenes[0]!.staging).toEqual({ backdrop: 'auto', anchor: 'bottom', headline: 'show', hold: false, type: 'style' });
+    expect(sb.treatment!.references).toEqual([]);
+    expect(() => StoryboardSchema.parse({ ...base, scenes: [scene({ id: 's1', staging: { backdrop: 'loud' } as never }), scene({ id: 's2' }), scene({ id: 's3' })] })).toThrow();
   });
 });

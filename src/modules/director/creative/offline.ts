@@ -67,6 +67,8 @@ export class OfflineCreative implements CreativeDirector, ScriptGenerator, Story
         inverted: isLast,
         layers: [],
         look: null,
+        purpose: null,
+        staging: null,
         value: null,
         prefix: null,
         suffix: null,

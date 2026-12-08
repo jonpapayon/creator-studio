@@ -335,6 +335,41 @@ export const VisualSchema = z.object({
 });
 export type Visual = z.infer<typeof VisualSchema>;
 
+/**
+ * Puesta en escena (opcional, por escena): decisiones de encuadre que no dependen del componente.
+ *  backdrop: auto = el fondo decorativo se retira tras el titular y se atenúa bajo el contenido · full = sin retirar
+ *            (comportamiento anterior) · quiet = atenuado en todo el cuadro · off = fondo liso.
+ *  anchor:   altura del bloque en el cuadro vertical (top = como siempre; center/bottom = más abajo, más aire arriba).
+ *  headline: none = la imagen habla sola (el texto sigue en el storyboard para calidad y accesibilidad).
+ *  hold:     quietud deliberada: sin cámara, sin flotación ni golpes de zoom.
+ *  type:     tipografía como imagen en kinetic-title (giant/stack, componente TypePoster).
+ */
+export const StagingSchema = z.object({
+  backdrop: z.enum(['auto', 'full', 'quiet', 'off']).default('auto'),
+  anchor: z.enum(['top', 'center', 'bottom']).default('top'),
+  headline: z.enum(['show', 'none']).default('show'),
+  hold: z.boolean().default(false),
+  /** Tratamiento tipográfico de kinetic-title: style = el del estilo · giant = palabra a sangre · stack = una palabra por línea. */
+  type: z.enum(['style', 'giant', 'stack']).default('style'),
+});
+export type Staging = z.infer<typeof StagingSchema>;
+export const DEFAULT_STAGING: Staging = { backdrop: 'auto', anchor: 'top', headline: 'show', hold: false, type: 'style' };
+
+/** Tratamiento creativo del video (storyboard primero): la idea antes que las escenas. */
+export const TreatmentSchema = z.object({
+  /** Idea central en una frase. */
+  idea: z.string().min(3).max(240),
+  /** Gancho emocional/intelectual. */
+  hook: z.string().min(3).max(240),
+  /** Concepto visual y metáfora que lo encarna. */
+  concept: z.string().min(3).max(400),
+  /** Por qué esta dirección y no otra (y en qué se diferencia de los videos recientes). */
+  rationale: z.string().max(400).default(''),
+  /** Referencias de docs/creative/references (p. ej. «tipografia: titular anclado abajo»). */
+  references: z.array(z.string().max(120)).max(12).default([]),
+});
+export type Treatment = z.infer<typeof TreatmentSchema>;
+
 export const SceneSchema = z
   .object({
     id: z.string().regex(/^s\d+$/),
@@ -357,6 +392,10 @@ export const SceneSchema = z
     voiceSegments: z.array(SegmentOverrideSchema.nullable()).max(16).default([]),
     /** Estilo secundario de la dirección para esta escena (uno de direction.looks); null = estilo principal. */
     look: StyleIdSchema.nullable().default(null),
+    /** Para qué sirve esta escena en el relato (storyboard primero). */
+    purpose: z.string().max(200).nullable().default(null),
+    /** Puesta en escena (fondo, anclaje, titular, quietud); null = valores por defecto. */
+    staging: StagingSchema.nullable().default(null),
     visual: VisualSchema,
     camera: CameraSchema,
     transition: TransitionSchema,
@@ -419,6 +458,8 @@ export const StoryboardSchema = z
     direction: DirectionSchema.nullable().default(null),
     /** Motivo persistente del concepto (opcional). */
     motif: MotifSchema.nullable().default(null),
+    /** Tratamiento creativo (idea, gancho, concepto, referencias); opcional. */
+    treatment: TreatmentSchema.nullable().default(null),
     scenes: z.array(SceneSchema).min(3).max(24),
   })
   .superRefine((sb, ctx) => {

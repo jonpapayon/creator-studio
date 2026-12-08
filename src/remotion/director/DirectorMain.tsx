@@ -3,7 +3,7 @@ import { AbsoluteFill, Audio, continueRender, delayRender, Sequence, staticFile,
 import { DIRECTOR_FONT_FILES, INTENSITY_SCALE, invertStyle, resolveTransition, styleFontFamilies, timelineStyle, type StyleSystem } from '../../shared/director-styles';
 import { normWord } from '../../shared/cues';
 import { Texture } from './treatment';
-import type { DirectorTimeline, TimedScene, TransitionType } from '../../shared/storyboard';
+import { DEFAULT_STAGING, type DirectorTimeline, type Staging, type TimedScene, type TransitionType } from '../../shared/storyboard';
 import { Backdrop } from './components/Backdrop';
 import { BarChart } from './components/BarChart';
 import { Calendar } from './components/Calendar';
@@ -16,6 +16,7 @@ import { EndCard } from './components/EndCard';
 import { Flow } from './components/Flow';
 import { Funnel } from './components/Funnel';
 import { KineticTitle } from './components/KineticTitle';
+import { TypePoster } from './components/TypePoster';
 import { Notifications } from './components/Notifications';
 import { PhotoFocus } from './components/PhotoFocus';
 import { ProcessDiagram } from './components/ProcessDiagram';
@@ -37,11 +38,14 @@ export interface DirectorMainProps {
   baseUrl: string;
   /** Solo en la vista previa del editor (Player): pista de voz. El render final es mudo y el audio se mezcla aparte. */
   audioSrc?: string | null;
+  /** Solo QA visual (scripts/qa-frames.ts): renderiza solo el fondo o solo el contenido para medir choques. */
+  qaLayer?: 'backdrop' | 'content' | null;
   [key: string]: unknown;
 }
 
-function useFonts(families: string[] | null) {
+function useFonts(families: string[] | null): boolean {
   const [handle] = useState(() => delayRender('Cargando fuentes del Director'));
+  const [ready, setReady] = useState(false);
   const key = families ? families.join('|') : '*';
   useEffect(() => {
     // Solo las familias que usan los estilos del video (todas si aún no hay línea de tiempo)
@@ -52,17 +56,42 @@ function useFonts(families: string[] | null) {
       ),
     )
       .catch((e) => console.error('Error cargando fuentes', e))
-      .finally(() => continueRender(handle));
+      .finally(() => {
+        // Las escenas se dibujan con las fuentes ya disponibles (medición de texto exacta)
+        setReady(true);
+        continueRender(handle);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handle, key]);
+  return ready;
+}
+
+/** Desplazamiento vertical del bloque según el anclaje (fracción del alto del área de contenido). */
+const ANCHOR_SHIFT: Record<Staging['anchor'], number> = { top: 0, center: 0.1, bottom: 0.2 };
+
+/** Fondos de formas grandes que pueden competir con el texto. */
+const DECORATIVE_BACKDROPS = new Set(['experimental', 'swiss', 'shapes', 'creator', 'retro']);
+
+/**
+ * Fondo decorativo según la puesta en escena. «auto»: los fondos de formas grandes se atenúan de forma uniforme
+ * (sin costuras ni recortes), así nunca compiten con el texto; «full» los deja enteros para escenas de impacto.
+ */
+function backdropMaskFor(staging: Staging, backdrop: string): React.CSSProperties {
+  if (staging.backdrop === 'full' || staging.backdrop === 'off') return {};
+  if (staging.backdrop === 'quiet') return { opacity: 0.15 };
+  return DECORATIVE_BACKDROPS.has(backdrop) ? { opacity: 0.35 } : {};
 }
 
 /** Composición de una escena según el componente elegido por el storyboard. */
 const SceneContent: React.FC<{ ts: TimedScene; lang: 'es' | 'en' }> = ({ ts, lang }) => {
   const s = ts.scene;
   switch (s.composition) {
-    case 'kinetic-title':
+    case 'kinetic-title': {
+      const st = s.staging ?? DEFAULT_STAGING;
+      // El anclaje lo resuelve el propio cartel (no se desplaza el bloque entero)
+      if (st.type !== 'style') return <TypePoster text={s.onScreenText} emphasis={s.visual.emphasis} mode={st.type} anchor={s.staging?.anchor ?? (st.type === 'giant' ? 'bottom' : 'top')} />;
       return <KineticTitle text={s.onScreenText} emphasis={s.visual.emphasis} />;
+    }
     case 'counter':
       return <Counter text={s.onScreenText} visual={s.visual} lang={lang} />;
     case 'process':
@@ -112,7 +141,7 @@ const SceneContent: React.FC<{ ts: TimedScene; lang: 'es' | 'en' }> = ({ ts, lan
  * Marco de escena: cámara virtual (push-in / drift), transición de entrada propia y
  * transición de salida acompasada con la entrada de la escena siguiente.
  */
-const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; nextStyle: StyleSystem | undefined; style: StyleSystem; env: SceneEnv; children: React.ReactNode }> = ({ ts, next, nextStyle, style, env, children }) => {
+const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; nextStyle: StyleSystem | undefined; style: StyleSystem; env: SceneEnv; qaLayer?: DirectorMainProps['qaLayer']; children: React.ReactNode }> = ({ ts, next, nextStyle, style, env, qaLayer = null, children }) => {
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
   const k = INTENSITY_SCALE[env.intensity];
@@ -126,24 +155,27 @@ const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; nextS
   let camX = 0;
   let camY = 0;
   let camRot = 0;
-  if (ts.scene.camera === 'push-in') camScale = 1 + 0.05 * k * life;
-  if (ts.scene.camera === 'drift') {
+  const staging = ts.scene.staging ?? DEFAULT_STAGING;
+  // Quietud deliberada: sin cámara del storyboard ni del estilo
+  const still = staging.hold;
+  if (!still && ts.scene.camera === 'push-in') camScale = 1 + 0.05 * k * life;
+  if (!still && ts.scene.camera === 'drift') {
     camScale = 1.03;
     camX = lerp(life, -18, 18) * k * u;
   }
   // Cámara en reposo del estilo: flotación lenta, cámara en mano u órbita (esta última la aplica la profundidad 3D)
-  if (style.camera.idle === 'float') {
+  if (!still && style.camera.idle === 'float') {
     camY += Math.sin(t * 0.6) * 6 * u * k;
     camScale *= 1.012;
   }
-  if (style.camera.idle === 'handheld') {
+  if (!still && style.camera.idle === 'handheld') {
     camX += (Math.sin(t * 1.7) * 0.6 + Math.sin(t * 3.1 + 1) * 0.4) * 4 * u * k;
     camY += (Math.cos(t * 1.3) * 0.6 + Math.sin(t * 2.6 + 2) * 0.4) * 4 * u * k;
     camRot += Math.sin(t * 0.9) * 0.25 * k;
     camScale *= 1.02;
   }
   // Golpe de zoom (creador, cinético) cuando la voz dice la palabra destacada
-  if (style.camera.punch && ts.scene.visual.emphasis) {
+  if (!still && style.camera.punch && ts.scene.visual.emphasis) {
     const keys = ts.scene.visual.emphasis.split(/\s+/).map(normWord).filter((w) => w.length >= 3);
     const hit = env.words.find((w) => keys.includes(normWord(w.text)));
     if (hit) {
@@ -210,46 +242,54 @@ const SceneFrame: React.FC<{ ts: TimedScene; next: TimedScene | undefined; nextS
   // el navegador las reordena en profundidad cuadro a cuadro (parpadeo de etiquetas sobre formas).
   const depth3d = style.depth === '3d';
   const orbit = depth3d ? { x: lerp(life, 7, 3) * k, y: Math.sin(t * 0.35 + env.index) * 7 * k } : null;
-  const contentTransform = `translate(${camX}px, ${camY}px) scale(${camScale}) rotate(${camRot}deg)`;
+  // Anclaje vertical del bloque (puesta en escena): baja todo el contenido para equilibrar el cuadro vertical
+  const poster = ts.scene.composition === 'kinetic-title' && staging.type !== 'style';
+  const anchorDy = env.layout.vertical && !poster ? env.layout.content.h * ANCHOR_SHIFT[staging.anchor] : 0;
+  const contentTransform = `translate(${camX}px, ${camY + anchorDy}px) scale(${camScale}) rotate(${camRot}deg)`;
+  const backdropMask = backdropMaskFor(staging, style.backdrop);
   const backdropStyle: React.CSSProperties = style.depth === 'layered' ? { transform: `translate(${-camX * 0.35}px, ${-camY * 0.35}px) scale(1.03)` } : {};
   return (
     <AbsoluteFill style={inStyle}>
       <AbsoluteFill style={outStyle}>
         <SceneContext.Provider value={env}>
-          <AbsoluteFill style={backdropStyle}>
-            <Backdrop />
-          </AbsoluteFill>
-          <AbsoluteFill style={depth3d ? { perspective: 1600 * u, perspectiveOrigin: '50% 40%' } : undefined}>
+          {qaLayer !== 'content' && <AbsoluteFill style={{ backgroundColor: style.palette.background }} />}
+          {qaLayer !== 'content' && staging.backdrop !== 'off' && (
+            <AbsoluteFill style={{ ...backdropStyle, ...backdropMask }}>
+              <Backdrop />
+            </AbsoluteFill>
+          )}
+          <AbsoluteFill style={{ ...(depth3d ? { perspective: 1600 * u, perspectiveOrigin: '50% 40%' } : {}), visibility: qaLayer === 'backdrop' ? 'hidden' : undefined }}>
             <AbsoluteFill style={{ transform: orbit ? `rotateX(${orbit.x}deg) rotateY(${orbit.y}deg) ${contentTransform}` : contentTransform, transformOrigin: '50% 45%' }}>
               {children}
               {/* Capas superpuestas en escenas que no son canvas: en el área de contenido completa */}
               {ts.scene.composition !== 'canvas' && ts.scene.layers.length > 0 && <LayerStack scene={ts.scene} area={env.layout.content} image={ts.image} />}
             </AbsoluteFill>
           </AbsoluteFill>
-          <Texture style={style} u={u} />
+          {!qaLayer && <Texture style={style} u={u} />}
         </SceneContext.Provider>
-        {overlay}
+        {!qaLayer && overlay}
       </AbsoluteFill>
     </AbsoluteFill>
   );
 };
 
-export const DirectorMain: React.FC<DirectorMainProps> = ({ timeline, baseUrl, audioSrc }) => {
+export const DirectorMain: React.FC<DirectorMainProps> = ({ timeline, baseUrl, audioSrc, qaLayer = null }) => {
   const families = useMemo(() => {
     if (!timeline) return null;
     const all = [timelineStyle(timeline), ...Object.values(timeline.styles ?? {})];
     return [...new Set(all.flatMap(styleFontFamilies))];
   }, [timeline]);
-  useFonts(families);
+  const fontsReady = useFonts(families);
   const { width, height, fps } = useVideoConfig();
   const layout: Layout | null = useMemo(() => (timeline ? makeLayout(timeline.format, width, height, timelineStyle(timeline).layout, fontFit(timelineStyle(timeline))) : null), [timeline, width, height]);
+  if (timeline && layout && !fontsReady) return <AbsoluteFill style={{ backgroundColor: timelineStyle(timeline).palette.background }} />;
   if (!timeline || !layout) {
     return <AbsoluteFill style={{ backgroundColor: '#F3EFE6', justifyContent: 'center', alignItems: 'center', fontFamily: 'Inter', fontWeight: 800, fontSize: 80 }}>AI Video Director</AbsoluteFill>;
   }
   const style = timelineStyle(timeline);
   const sceneStyleOf = (ts: TimedScene) => timelineStyle(timeline, ts.scene.look);
   return (
-    <AbsoluteFill style={{ backgroundColor: style.palette.background }}>
+    <AbsoluteFill style={{ backgroundColor: qaLayer === 'content' ? 'transparent' : style.palette.background }}>
       {timeline.scenes.map((ts, i) => {
         const startSec = ts.startFrame / fps;
         // Cada escena con su look (estilo secundario de la dirección) usa su propia composición y movimiento
@@ -268,14 +308,14 @@ export const DirectorMain: React.FC<DirectorMainProps> = ({ timeline, baseUrl, a
         };
         return (
           <Sequence key={ts.scene.id} from={ts.startFrame} durationInFrames={ts.durationInFrames + ts.overlapOut} name={`${ts.scene.id} · ${ts.scene.composition}`}>
-            <SceneFrame ts={ts} next={timeline.scenes[i + 1]} nextStyle={timeline.scenes[i + 1] ? sceneStyleOf(timeline.scenes[i + 1]!) : undefined} style={env.style} env={env}>
-              <SceneContent ts={ts} lang={timeline.language} />
+            <SceneFrame ts={ts} next={timeline.scenes[i + 1]} nextStyle={timeline.scenes[i + 1] ? sceneStyleOf(timeline.scenes[i + 1]!) : undefined} style={env.style} env={env} qaLayer={qaLayer}>
+              <SceneContent ts={ts.scene.staging?.headline === 'none' ? { ...ts, scene: { ...ts.scene, onScreenText: '' } } : ts} lang={timeline.language} />
             </SceneFrame>
           </Sequence>
         );
       })}
-      {timeline.motif && <MotifOverlay motif={timeline.motif} timeline={timeline} style={style} layout={makeLayout(timeline.format, width, height)} />}
-      {timeline.subtitles && (
+      {qaLayer !== 'backdrop' && timeline.motif && <MotifOverlay motif={timeline.motif} timeline={timeline} style={style} layout={makeLayout(timeline.format, width, height)} />}
+      {qaLayer !== 'backdrop' && timeline.subtitles && (
         <Captions
           words={timeline.words}
           style={style}

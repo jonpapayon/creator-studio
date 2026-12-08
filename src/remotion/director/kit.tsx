@@ -141,6 +141,27 @@ export function displayType(style: StyleSystem, size: number): React.CSSProperti
   };
 }
 
+/**
+ * Anchura real de un texto con la tipografía de titular del estilo (canvas 2D measureText, el mismo método que
+ * fitText de @remotion/layout-utils, sin dependencia). Requiere las fuentes cargadas: DirectorMain no dibuja
+ * escenas hasta entonces. Fuera del navegador devuelve una estimación por carácter.
+ */
+export function measureDisplay(style: StyleSystem, text: string, size: number): number {
+  const shown = style.type.transform === 'uppercase' ? text.toUpperCase() : text;
+  const tracking = style.type.tracking * size * Math.max(0, shown.length - 1);
+  if (typeof document === 'undefined') return shown.length * size * 0.62 + tracking;
+  const ctx = (measureDisplay as unknown as { ctx?: CanvasRenderingContext2D }).ctx ?? ((measureDisplay as unknown as { ctx?: CanvasRenderingContext2D }).ctx = document.createElement('canvas').getContext('2d')!);
+  ctx.font = `${style.fonts.displayWeight} ${size}px ${style.fonts.display}`;
+  return ctx.measureText(shown).width + tracking;
+}
+
+/** Cuerpo de titular que hace caber el texto en una línea de `width` px (entre min y max). */
+export function fitDisplay(style: StyleSystem, text: string, width: number, min: number, max: number): number {
+  const ref = 100;
+  const w = measureDisplay(style, text, ref);
+  return Math.max(min, Math.min(max, w > 0 ? (ref * width) / w : max));
+}
+
 /** Volumen tipográfico (3D): capas desplazadas que simulan una extrusión, más una sombra suave de contacto. */
 function extrude(size: number): string {
   const d = Math.max(1, size / 60);
